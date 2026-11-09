@@ -1,0 +1,124 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+enum BudgetPeriod {
+  weekly,
+  monthly;
+
+  String get storageValue => name;
+
+  String get label => switch (this) {
+    BudgetPeriod.weekly => 'Weekly',
+    BudgetPeriod.monthly => 'Monthly',
+  };
+
+  static BudgetPeriod fromStorageValue(Object? value) {
+    return value == BudgetPeriod.weekly.storageValue
+        ? BudgetPeriod.weekly
+        : BudgetPeriod.monthly;
+  }
+}
+
+class BudgetRange {
+  const BudgetRange({required this.start, required this.end});
+
+  final DateTime start;
+  final DateTime end;
+
+  factory BudgetRange.forPeriod(BudgetPeriod period, DateTime date) {
+    final day = _dateOnly(date);
+
+    if (period == BudgetPeriod.weekly) {
+      final start = day.subtract(Duration(days: day.weekday - DateTime.monday));
+      return BudgetRange(start: start, end: start.add(const Duration(days: 6)));
+    }
+
+    return BudgetRange(
+      start: DateTime(day.year, day.month),
+      end: DateTime(day.year, day.month + 1).subtract(const Duration(days: 1)),
+    );
+  }
+
+  bool contains(DateTime date) {
+    final day = _dateOnly(date);
+    return !day.isBefore(_dateOnly(start)) && !day.isAfter(_dateOnly(end));
+  }
+
+  static DateTime _dateOnly(DateTime date) {
+    return DateTime(date.year, date.month, date.day);
+  }
+}
+
+class Budget {
+  const Budget({
+    required this.id,
+    required this.studentId,
+    required this.amount,
+    required this.period,
+    required this.startDate,
+    required this.endDate,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String studentId;
+  final double amount;
+  final BudgetPeriod period;
+  final DateTime startDate;
+  final DateTime endDate;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  BudgetRange get range => BudgetRange(start: startDate, end: endDate);
+
+  bool isActiveOn(DateTime date) => range.contains(date);
+
+  factory Budget.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> document,
+  ) {
+    final data = document.data() ?? <String, dynamic>{};
+
+    return Budget(
+      id: document.id,
+      studentId: data['studentId']?.toString() ?? '',
+      amount: _asDouble(data['amount']),
+      period: BudgetPeriod.fromStorageValue(data['period']),
+      startDate: _asDate(data['startDate']),
+      endDate: _asDate(data['endDate']),
+      createdAt: _asDate(data['createdAt']),
+      updatedAt: _asDate(data['updatedAt']),
+    );
+  }
+
+  static Budget? activeBudgetFor(
+    Iterable<Budget> budgets,
+    DateTime date, {
+    String? activeBudgetId,
+  }) {
+    final active = budgets.where((budget) => budget.isActiveOn(date)).toList();
+
+    if (activeBudgetId != null && activeBudgetId.isNotEmpty) {
+      for (final budget in active) {
+        if (budget.id == activeBudgetId) return budget;
+      }
+      return null;
+    }
+
+    // A legacy account with exactly one current target remains readable before
+    // it selects an explicit active budget. Ambiguous data is not selected by
+    // update time because that is not an approved business rule.
+    return active.length == 1 ? active.single : null;
+  }
+
+  static double _asDouble(Object? value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  static DateTime _asDate(Object? value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value) ?? DateTime(1970);
+    return DateTime(1970);
+  }
+}
