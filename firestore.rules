@@ -52,16 +52,25 @@ service cloud.firestore {
     }
 
     // ---- Expenses -------------------------------------------------------
-    // OPEN QUESTION (UCD014 vs SRS 2.3): deleting a category must first check
-    // whether any expense still uses it, but SRS section 2.3 states the admin
-    // cannot view student expense records. These rules follow SRS 2.3, so the
-    // in-use check is denied for an admin and no category can be deleted yet.
-    // Resolve by either (a) adding `|| isAdmin()` to the read rule below, or
-    // (b) maintaining a usage counter outside the expenses collection.
     match /expenses/{expenseId} {
-      allow read, delete: if ownsExisting();
+      // A student reads only their own expenses, one document or a whole list.
+      allow get: if ownsExisting();
       allow create: if ownsIncoming();
       allow update: if ownsExisting() && ownsIncoming();
+      allow delete: if ownsExisting();
+
+      // UCD014 needs an admin to answer "is this category still used?" before
+      // a category can be deleted. The admin is therefore allowed to run a
+      // list query that returns at most one document, which is enough for a
+      // yes or no answer and cannot be used to browse spending.
+      //
+      // LIMITATION: security rules can inspect `request.query.limit` but they
+      // cannot inspect the where() filters of a query, so the `categoryId`
+      // filter is applied by CategoryService.isCategoryInUse() in the app and
+      // is not enforced here. An admin can never fetch an expense by ID, and
+      // the admin screens never display expense details.
+      allow list: if ownsExisting()
+                  || (isAdmin() && request.query.limit <= 1);
     }
 
     // ---- Budgets --------------------------------------------------------

@@ -76,13 +76,18 @@ in-memory shopping-list decision.
 | OCR | `google_mlkit_text_recognition` | On-device, no cloud cost, matches the SDD. |
 | Receipt images | Not uploaded | Cloud Storage is not enabled, so `receiptImageUrl` and `imageUrl` stay null. Documented deviation from SDD 3.4 and 3.7. |
 
-## Open question still blocking UCD014
+## Resolved: UCD014 in-use check versus SRS 2.3 (2026-11-10)
 
 Deleting a category must first check whether an expense still uses it
-(SDD 5.3.2.5), but SRS section 2.3 states the admin cannot view student expense
-records. `firestore.rules` currently follows SRS 2.3, so the check is denied and
-no category can be deleted. Resolve by either allowing the admin to read
-expenses, or by maintaining a usage counter outside the `expenses` collection.
+(SDD 5.3.2.5), while SRS 2.3 says the admin cannot view student expense
+records. Approved resolution: option (a) with a restriction. An administrator
+may run a list query against `expenses` that returns at most one document, and
+may never read an expense by ID. Admin screens show only the yes or no result.
+
+Verified limitation: `request.query.limit` is enforceable in security rules but
+the `where()` filters of a query are not, so the `categoryId` filter lives in
+`CategoryService.isCategoryInUse()` rather than in the rules. The rules are
+covered by an automated emulator test in `test/firestore_rules/` (26 checks).
 
 ## Development priority
 

@@ -66,3 +66,8 @@ pubspec.zip
 
 # JVM crash reports.
 hs_err_pid*.log
+
+# Rules test dependencies (installed on demand, never committed).
+test/firestore_rules/node_modules/
+test/firestore_rules/package-lock.json
+test/firestore_rules/firestore-debug.log

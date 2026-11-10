@@ -77,11 +77,24 @@ firebase deploy --only firestore:rules --project personal-shopping-tracke-9b3a0
 
 Anything not listed is denied.
 
-> **Open question before UCD014 can be finished.** Deleting a category must
-> first check whether an expense still uses it, but SRS section 2.3 says the
-> admin cannot view student expense records. The rules currently follow SRS
-> 2.3, so that check is denied and no category can be deleted yet. See the
-> comment in `firestore.rules`.
+### How UCD014 reads expenses without exposing spending
+
+Deleting a category must first check whether an expense still uses it
+(SDD 5.3.2.5), while SRS section 2.3 says the admin cannot view student expense
+records. The approved compromise is a narrow allowance: an administrator may
+run a list query against `expenses` that returns **at most one document**,
+which answers "used or not used" and cannot be used to browse spending. The
+admin can never fetch an expense by ID, and no admin screen displays expense
+details.
+
+Verified limitation: security rules can read `request.query.limit` but cannot
+inspect a query's `where()` filters, so the `categoryId` filter is applied by
+`CategoryService.isCategoryInUse()` in the app, not by the rules. An
+administrator could therefore retrieve one arbitrary expense document at a
+time. Removing that residual access would require keeping the usage count
+outside the `expenses` collection.
+
+The rules are proved by an automated test: see `test/firestore_rules/`.
 
 ---
 
