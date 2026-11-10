@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../models/app_category.dart';
 import '../models/expense.dart';
 
 /// Canonical expense access uses Firebase Auth UID stored as `studentId`.
@@ -14,9 +15,11 @@ class ExpenseService {
 
   final FirebaseFirestore _firestore;
 
+  CollectionReference<Map<String, dynamic>> get _expenses =>
+      _firestore.collection('expenses');
+
   Stream<List<Expense>> watchStudentExpenses(String studentId) {
-    return _firestore
-        .collection('expenses')
+    return _expenses
         .where('studentId', isEqualTo: studentId)
         .snapshots()
         .map((snapshot) {
@@ -26,7 +29,163 @@ class ExpenseService {
         });
   }
 
-  Future<void> deleteExpense(String expenseId) {
-    return _firestore.collection('expenses').doc(expenseId).delete();
+  /// One-shot read used by the budget alert check after an expense changes.
+  Future<List<Expense>> fetchStudentExpenses(String studentId) async {
+    final snapshot = await _expenses
+        .where('studentId', isEqualTo: studentId)
+        .get();
+    return snapshot.docs.map(Expense.fromFirestore).toList()
+      ..sort((first, second) => second.dateTime.compareTo(first.dateTime));
   }
+
+  /// UCD006. The purchase date and time are captured automatically.
+  Future<String> createExpense({
+    required String studentId,
+    required Category category,
+    required String itemName,
+    required double price,
+    required int quantity,
+    required String note,
+    ExpenseSource source = ExpenseSource.manual,
+    DateTime? dateTime,
+  }) async {
+    final document = _expenses.doc();
+    await document.set(<String, dynamic>{
+      ..._expenseData(
+        studentId: studentId,
+        category: category,
+        itemName: itemName,
+        price: price,
+        quantity: quantity,
+        note: note,
+        source: source,
+        dateTime: dateTime ?? DateTime.now(),
+      ),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return document.id;
+  }
+
+  /// UCD007. Each reviewed receipt line is stored as its own expense with the
+  /// source "receipt"; the receipt image itself is not uploaded.
+  Future<List<String>> createExpensesFromReceipt({
+    required String studentId,
+    required List<ReceiptExpenseDraft> drafts,
+  }) async {
+    if (drafts.isEmpty) return const <String>[];
+
+    final batch = _firestore.batch();
+    final ids = <String>[];
+
+    for (final draft in drafts) {
+      final document = _expenses.doc();
+      ids.add(document.id);
+      batch.set(document, <String, dynamic>{
+        ..._expenseData(
+          studentId: studentId,
+          category: draft.category,
+          itemName: draft.itemName,
+          price: draft.price,
+          quantity: draft.quantity,
+          note: draft.note,
+          source: ExpenseSource.receipt,
+          dateTime: draft.dateTime ?? DateTime.now(),
+        ),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+    return ids;
+  }
+
+  /// UCD009. The original purchase date and time are kept.
+  Future<void> updateExpense({
+    required Expense existingExpense,
+    required Category category,
+    required String itemName,
+    required double price,
+    required int quantity,
+    required String note,
+  }) {
+    return _expenses.doc(existingExpense.id).update(
+      _expenseData(
+        studentId: existingExpense.studentId,
+        category: category,
+        itemName: itemName,
+        price: price,
+        quantity: quantity,
+        note: note,
+        source: existingExpense.source,
+        dateTime: existingExpense.dateTime,
+      ),
+    );
+  }
+
+  Future<void> deleteExpense(String expenseId) {
+    return _expenses.doc(expenseId).delete();
+  }
+
+  /// Used when a student deletes their account (UCD005).
+  Future<void> deleteExpensesForStudent(String studentId) async {
+    final snapshot = await _expenses
+        .where('studentId', isEqualTo: studentId)
+        .get();
+    if (snapshot.docs.isEmpty) return;
+
+    final batch = _firestore.batch();
+    for (final document in snapshot.docs) {
+      batch.delete(document.reference);
+    }
+    await batch.commit();
+  }
+
+  Map<String, dynamic> _expenseData({
+    required String studentId,
+    required Category category,
+    required String itemName,
+    required double price,
+    required int quantity,
+    required String note,
+    required ExpenseSource source,
+    required DateTime dateTime,
+  }) {
+    return <String, dynamic>{
+      // Firebase Authentication UID is the canonical ownership field.
+      'studentId': studentId,
+      'categoryId': category.categoryId,
+      'categoryNameSnapshot': category.categoryName,
+      'itemName': itemName.trim(),
+      'price': price,
+      'quantity': quantity,
+      'note': note.trim(),
+      'dateTime': Timestamp.fromDate(dateTime),
+      'source': source.storageValue,
+      // Receipt images are read by OCR but never uploaded in this build.
+      'receiptImageUrl': null,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+  }
+}
+
+/// One reviewed receipt line, ready to be saved as an expense.
+class ReceiptExpenseDraft {
+  const ReceiptExpenseDraft({
+    required this.itemName,
+    required this.price,
+    required this.quantity,
+    required this.category,
+    this.note = '',
+    this.dateTime,
+  });
+
+  final String itemName;
+  final double price;
+  final int quantity;
+  final Category category;
+  final String note;
+
+  /// Date read from the receipt. When the OCR could not detect one, the
+  /// current date and time are used instead (SRS UCD007 alternative 2.2).
+  final DateTime? dateTime;
 }

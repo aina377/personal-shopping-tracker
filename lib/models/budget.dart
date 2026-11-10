@@ -18,6 +18,39 @@ enum BudgetPeriod {
   }
 }
 
+/// The three documented spending levels (SRS UCD015 notes, SDD 5.5.2.6).
+///
+/// Keeping the thresholds in one place guarantees the dashboard, the budget
+/// page and the pre-purchase check never disagree about a student's status.
+enum SpendingStatus {
+  safe('Safe'),
+  warning('Warning'),
+  exceeded('Exceeded');
+
+  const SpendingStatus(this.label);
+
+  final String label;
+
+  /// Warning is reached at 80% of the budget, Exceeded above 100%.
+  static SpendingStatus evaluate({
+    required double totalSpending,
+    required double budgetAmount,
+  }) {
+    if (totalSpending > budgetAmount) return SpendingStatus.exceeded;
+    if (budgetAmount <= 0) return SpendingStatus.safe;
+    if (totalSpending / budgetAmount >= 0.8) return SpendingStatus.warning;
+    return SpendingStatus.safe;
+  }
+
+  static SpendingStatus fromStorageValue(Object? value) {
+    final text = value?.toString();
+    for (final status in SpendingStatus.values) {
+      if (status.label == text) return status;
+    }
+    return SpendingStatus.safe;
+  }
+}
+
 class BudgetRange {
   const BudgetRange({required this.start, required this.end});
 

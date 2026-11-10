@@ -83,11 +83,9 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   double _getPeriodSpending(List<Expense> expenses, Budget budget) {
-    return expenses
-        .where((expense) => budget.isActiveOn(expense.dateTime))
-        .fold<double>(0.0, (total, expense) {
-          return total + expense.price;
-        });
+    return Expense.totalOf(
+      expenses.where((expense) => budget.isActiveOn(expense.dateTime)),
+    );
   }
 
   String _getBudgetStatus({
@@ -372,7 +370,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       return _TransactionTile(
                         itemName: expense.itemName,
                         category: expense.categoryName,
-                        price: expense.price,
+                        amount: expense.totalAmount,
                         date: expense.dateTime,
                       );
                     }),
@@ -702,13 +700,15 @@ class _TransactionTile extends StatelessWidget {
   const _TransactionTile({
     required this.itemName,
     required this.category,
-    required this.price,
+    required this.amount,
     required this.date,
   });
 
   final String itemName;
   final String category;
-  final double price;
+
+  /// Amount actually spent on the transaction (price x quantity).
+  final double amount;
   final DateTime date;
 
   @override
@@ -750,7 +750,7 @@ class _TransactionTile extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            '- RM ${price.toStringAsFixed(2)}',
+            '- RM ${amount.toStringAsFixed(2)}',
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
           ),
         ],

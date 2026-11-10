@@ -276,12 +276,11 @@ class _BudgetCheckPageState extends State<BudgetCheckPage> {
                     return const Center(child: CircularProgressIndicator());
                   }
 
-                  final totalSpent = expenseSnapshot.data!
-                      .where((expense) => budget.isActiveOn(expense.dateTime))
-                      .fold<double>(
-                        0,
-                        (total, expense) => total + expense.price,
-                      );
+                  final totalSpent = Expense.totalOf(
+                    expenseSnapshot.data!.where(
+                      (expense) => budget.isActiveOn(expense.dateTime),
+                    ),
+                  );
 
                   return ValueListenableBuilder<List<_ShoppingListItem>>(
                     valueListenable: _items,

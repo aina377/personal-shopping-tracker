@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
-import 'models/category.dart';
+import 'models/app_category.dart';
 import 'models/expense.dart';
+import 'services/expense_service.dart';
 
 class AddExpensePage extends StatefulWidget {
   const AddExpensePage({
@@ -19,11 +19,26 @@ class AddExpensePage extends StatefulWidget {
 }
 
 class _AddExpensePageState extends State<AddExpensePage> {
+  static final List<Category> _categories = Category.defaults
+      .map(
+        (seed) => Category(
+          categoryId: seed.id,
+          adminId: '',
+          categoryName: seed.name,
+          description: seed.description,
+          icon: seed.icon,
+          createdAt: null,
+          updatedAt: null,
+        ),
+      )
+      .toList(growable: false);
+
   final _formKey = GlobalKey<FormState>();
   final _itemNameController = TextEditingController();
   final _priceController = TextEditingController();
+  final _expenseService = ExpenseService();
 
-  String _selectedCategory = CategoryReference.bootstrap.first.name;
+  String _selectedCategory = _categories.first.categoryId;
   bool _isSaving = false;
 
   @override
@@ -41,10 +56,18 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
     _itemNameController.text = expense.itemName;
     _priceController.text = expense.price.toStringAsFixed(2);
-    if (CategoryReference.bootstrap.any(
-      (category) => category.name == expense.categoryName,
+    if (_categories.any(
+      (category) =>
+          category.categoryId == expense.categoryId ||
+          category.categoryName == expense.categoryName,
     )) {
-      _selectedCategory = expense.categoryName;
+      _selectedCategory = _categories
+          .firstWhere(
+            (category) =>
+                category.categoryId == expense.categoryId ||
+                category.categoryName == expense.categoryName,
+          )
+          .categoryId;
     }
   }
 
@@ -62,46 +85,42 @@ class _AddExpensePageState extends State<AddExpensePage> {
     final now = DateTime.now();
     final existingExpense = widget.existingExpense;
     final purchaseDate = existingExpense?.dateTime ?? now;
-    final category = CategoryReference.fromName(_selectedCategory);
-
-    final expense = <String, dynamic>{
-      // Firebase Authentication UID is the canonical ownership field.
-      'studentId': widget.studentId,
-      'categoryId': category.id,
-      'categoryNameSnapshot': category.name,
-      'itemName': itemName,
-      'price': price,
-      'quantity': 1,
-      'dateTime': Timestamp.fromDate(purchaseDate),
-      'source': existingExpense?.source ?? 'manual',
-      'updatedAt': FieldValue.serverTimestamp(),
-    };
-
-    if (existingExpense == null) {
-      expense['createdAt'] = FieldValue.serverTimestamp();
-    }
+    final category = _categories.firstWhere(
+      (category) => category.categoryId == _selectedCategory,
+      orElse: () => Category.unknown,
+    );
 
     try {
-      final document = existingExpense == null
-          ? await FirebaseFirestore.instance.collection('expenses').add(expense)
-          : await FirebaseFirestore.instance
-                .collection('expenses')
-                .doc(existingExpense.id)
-                .update(expense)
-                .then(
-                  (_) => FirebaseFirestore.instance
-                      .collection('expenses')
-                      .doc(existingExpense.id),
-                );
+      final expenseId = existingExpense == null
+          ? await _expenseService.createExpense(
+              studentId: widget.studentId,
+              category: category,
+              itemName: itemName,
+              price: price,
+              quantity: 1,
+              note: '',
+              dateTime: purchaseDate,
+            )
+          : existingExpense.id;
+      if (existingExpense != null) {
+        await _expenseService.updateExpense(
+          existingExpense: existingExpense,
+          category: category,
+          itemName: itemName,
+          price: price,
+          quantity: existingExpense.quantity,
+          note: existingExpense.note,
+        );
+      }
 
       if (!mounted) return;
 
       // Return the saved expense to the dashboard.
       Navigator.pop(context, {
-        'id': document.id,
+        'id': expenseId,
         'itemName': itemName,
         'price': price,
-        'categoryNameSnapshot': category.name,
+        'categoryNameSnapshot': category.categoryName,
         'date': purchaseDate,
       });
     } catch (error) {
@@ -242,10 +261,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
                       borderSide: const BorderSide(color: Color(0xFFE0E5DE)),
                     ),
                   ),
-                  items: CategoryReference.bootstrap.map((category) {
+                  items: _categories.map((category) {
                     return DropdownMenuItem<String>(
-                      value: category.name,
-                      child: Text(category.name),
+                      value: category.categoryId,
+                      child: Text(category.categoryName),
                     );
                   }).toList(),
                   onChanged: (value) {

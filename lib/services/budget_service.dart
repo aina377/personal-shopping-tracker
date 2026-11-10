@@ -19,6 +19,14 @@ class BudgetService {
         });
   }
 
+  Future<List<Budget>> fetchStudentBudgets(String studentId) async {
+    final snapshot = await _firestore
+        .collection('budgets')
+        .where('studentId', isEqualTo: studentId)
+        .get();
+    return snapshot.docs.map(Budget.fromFirestore).toList();
+  }
+
   Stream<BudgetSettings?> watchStudentBudgetSettings(String studentId) {
     return _firestore
         .collection('users')
@@ -27,8 +35,20 @@ class BudgetService {
         .doc('budget')
         .snapshots()
         .map((snapshot) {
-          return snapshot.exists ? BudgetSettings.fromFirestore(snapshot) : null;
+          return snapshot.exists
+              ? BudgetSettings.fromFirestore(snapshot)
+              : null;
         });
+  }
+
+  Future<BudgetSettings?> fetchStudentBudgetSettings(String studentId) async {
+    final snapshot = await _firestore
+        .collection('users')
+        .doc(studentId)
+        .collection('settings')
+        .doc('budget')
+        .get();
+    return snapshot.exists ? BudgetSettings.fromFirestore(snapshot) : null;
   }
 
   Future<void> saveCurrentPeriodBudget({
@@ -72,10 +92,7 @@ class BudgetService {
     await batch.commit();
   }
 
-  Future<void> deleteBudget(
-    Budget budget, {
-    BudgetSettings? settings,
-  }) async {
+  Future<void> deleteBudget(Budget budget, {BudgetSettings? settings}) async {
     final batch = _firestore.batch();
     batch.delete(_firestore.collection('budgets').doc(budget.id));
 

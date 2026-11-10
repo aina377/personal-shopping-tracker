@@ -9,7 +9,7 @@ plugins {
 
 android {
     namespace = "com.example.personal_shopping_tracker"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

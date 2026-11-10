@@ -84,16 +84,13 @@ class _ReportsPageState extends State<ReportsPage> {
                   final expenses = expenseSnapshot.data!
                       .where((expense) => range.contains(expense.dateTime))
                       .toList();
-              final total = expenses.fold<double>(
-                0,
-                (total, expense) => total + expense.price,
-              );
+              final total = Expense.totalOf(expenses);
               final byCategory = <String, double>{};
               for (final expense in expenses) {
                 byCategory.update(
                   expense.categoryName,
-                  (total) => total + expense.price,
-                  ifAbsent: () => expense.price,
+                  (total) => total + expense.totalAmount,
+                  ifAbsent: () => expense.totalAmount,
                 );
               }
               final categories = byCategory.entries.toList()

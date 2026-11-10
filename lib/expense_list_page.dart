@@ -130,7 +130,7 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'RM ${expense.price.toStringAsFixed(2)}',
+                        'RM ${expense.totalAmount.toStringAsFixed(2)}',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       PopupMenuButton<String>(
