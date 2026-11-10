@@ -3,11 +3,17 @@ import 'package:flutter/material.dart';
 import '../app_routes.dart';
 import '../auth/auth_service.dart';
 import '../models/user_profile.dart';
+import 'admin_theme.dart';
 
 /// Landing screen for the administrator (UCD001 step 2.4).
 ///
-/// Phase 2 (admin) extends this screen. Keep the class name and the
-/// constructor parameters so the route table does not have to change.
+/// The administrator only manages the shared category catalogue and their own
+/// profile. Nothing on this screen reads a student expense, budget, shopping
+/// list or notification: the SRS forbids it (SRS 2.3) and the Firestore rules
+/// deny it.
+///
+/// Keep the class name and the constructor parameters so the route table does
+/// not have to change.
 class AdminDashboardPage extends StatelessWidget {
   const AdminDashboardPage({required this.profile, super.key});
 
@@ -69,10 +75,28 @@ class AdminDashboardPage extends StatelessWidget {
           children: [
             Card(
               child: ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.shield_outlined)),
-                title: Text(name),
-                subtitle: const Text('Signed in as administrator'),
+                leading: CircleAvatar(
+                  backgroundColor: adminGreen.withValues(alpha: 0.15),
+                  child: const Icon(Icons.shield_outlined, color: adminGreen),
+                ),
+                title: Text(
+                  name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Signed in as administrator'),
+                    if (profile.email.isNotEmpty && profile.email != name)
+                      Text(profile.email, style: const TextStyle(fontSize: 12)),
+                  ],
+                ),
               ),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Administration',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
             Card(
@@ -94,10 +118,39 @@ class AdminDashboardPage extends StatelessWidget {
                 title: const Text('Profile'),
                 subtitle: const Text('View and update your account'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(
-                  context,
-                ).pushNamed(AppRoutes.profile, arguments: profile),
+                onTap: () =>
+                    Navigator.of(context)
+                        .pushNamed(AppRoutes.profile, arguments: profile),
               ),
+            ),
+            const SizedBox(height: 20),
+            Card(
+              color: adminGreen.withValues(alpha: 0.08),
+              elevation: 0,
+              child: const Padding(
+                padding: EdgeInsets.all(16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.privacy_tip_outlined, color: adminGreen),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Student spending, budgets, shopping lists and alerts '
+                        'stay private. The administrator account cannot open '
+                        'them.',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            OutlinedButton.icon(
+              onPressed: () => _signOut(context),
+              icon: const Icon(Icons.logout),
+              label: const Text('Sign out'),
             ),
           ],
         ),
