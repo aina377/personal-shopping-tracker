@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/app_category.dart';
+import '../services/budget_alert_service.dart';
 import '../services/expense_service.dart';
 import 'mlkit_ocr_service.dart';
 import 'ocr_service.dart';
@@ -185,6 +186,15 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         studentId: widget.studentId,
         drafts: drafts,
       );
+
+      // UCD019: several receipt lines at once can cross a budget threshold.
+      // The expenses are already stored, so an alert failure is ignored.
+      try {
+        await BudgetAlertService().evaluate(studentId: widget.studentId);
+      } catch (_) {
+        // Ignored on purpose, see above.
+      }
+
       if (!mounted) return;
       _showMessage(_successMessage);
       Navigator.of(context).pop(true);

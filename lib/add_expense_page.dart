@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'models/app_category.dart';
 import 'models/expense.dart';
 import 'ocr/receipt_scan_page.dart';
+import 'services/budget_alert_service.dart';
 import 'services/expense_service.dart';
 
 class AddExpensePage extends StatefulWidget {
@@ -40,6 +41,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
   final _quantityController = TextEditingController(text: '1');
   final _noteController = TextEditingController();
   final _expenseService = ExpenseService();
+  final _budgetAlertService = BudgetAlertService();
 
   String _selectedCategory = _categories.first.categoryId;
   bool _isSaving = false;
@@ -134,6 +136,15 @@ class _AddExpensePageState extends State<AddExpensePage> {
           quantity: quantity,
           note: note,
         );
+      }
+
+      // UCD019: a new or updated expense can push the student into the
+      // Warning or Exceeded level. The expense is already stored, so a failed
+      // alert must never be reported as a failed save.
+      try {
+        await _budgetAlertService.evaluate(studentId: widget.studentId);
+      } catch (_) {
+        // Ignored on purpose, see above.
       }
 
       if (!mounted) return;

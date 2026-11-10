@@ -15,6 +15,7 @@ import 'models/user_profile.dart';
 import 'notifications/notification_bootstrap.dart';
 import 'services/budget_service.dart';
 import 'services/expense_service.dart';
+import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -80,9 +81,11 @@ class _DashboardPageState extends State<DashboardPage> {
   final AuthService _authService = AuthService();
   final BudgetService _budgetService = BudgetService();
   final ExpenseService _expenseService = ExpenseService();
+  final NotificationService _notificationService = NotificationService();
   late final Stream<List<Expense>> _expensesStream;
   late final Stream<List<Budget>> _budgetsStream;
   late final Stream<BudgetSettings?> _budgetSettingsStream;
+  late final Stream<int> _unreadAlertsStream;
 
   @override
   void initState() {
@@ -90,6 +93,9 @@ class _DashboardPageState extends State<DashboardPage> {
     _expensesStream = _expenseService.watchStudentExpenses(widget.user.uid);
     _budgetsStream = _budgetService.watchStudentBudgets(widget.user.uid);
     _budgetSettingsStream = _budgetService.watchStudentBudgetSettings(
+      widget.user.uid,
+    );
+    _unreadAlertsStream = _notificationService.watchUnreadCount(
       widget.user.uid,
     );
   }
@@ -245,10 +251,23 @@ class _DashboardPageState extends State<DashboardPage> {
               ],
             ),
             actions: [
-              IconButton(
-                tooltip: 'Notifications',
-                onPressed: _openNotifications,
-                icon: const Icon(Icons.notifications_none),
+              // UCD019: unread budget alerts are counted on the bell so a
+              // student notices one even if the device notification was
+              // missed or the permission was denied.
+              StreamBuilder<int>(
+                stream: _unreadAlertsStream,
+                builder: (context, snapshot) {
+                  final button = IconButton(
+                    tooltip: 'Notifications',
+                    onPressed: _openNotifications,
+                    icon: const Icon(Icons.notifications_none),
+                  );
+                  final unread = snapshot.data ?? 0;
+
+                  return unread == 0
+                      ? button
+                      : Badge.count(count: unread, child: button);
+                },
               ),
               PopupMenuButton<String>(
                 onSelected: (value) {
