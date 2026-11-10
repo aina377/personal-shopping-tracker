@@ -1,138 +1,188 @@
-# FYP Requirement Traceability and Initial Audit
+# Requirement traceability
 
-## Reference baseline
+Personal Shopping Tracker Mobile Application for UiTM Jasin Students
+Flutter + Firebase (Authentication, Cloud Firestore), Android.
 
-- **FYP report:** `fyp_thesis.pdf`, Chapter 1 (especially Sections 1.3 to 1.5).
-- **UCD:** `yangni_fyp-ucd.drawio.png`.
-- **DCD:** `yangni_DCD_FYP.drawio.png`.
+Baseline documents: the FYP report (Chapters 1 to 3), the SRS v1.2 (UCD001 to
+UCD024), the SDD v1.0, the use case diagram and the domain class diagram.
 
-The application is a Flutter/Firebase mobile application for **UiTM Jasin
-students**. Its approved scope is personal shopping-expense tracking, budgeting,
-alerts, basic reports, receipt/price information extraction, and a temporary
-pre-purchase budget check. It explicitly excludes banking/e-wallet integration
-and advanced financial analytics.
+Last updated: 2026-11-10.
 
-## Requirements map
+---
 
-| Requirement or use case | Relevant UCD use case | Relevant DCD class / relationship | Existing source files | Status | Required action |
-| --- | --- | --- | --- | --- | --- |
-| Authenticate and create an account | Login; Create Account | `Student` / `Admin` | `lib/auth/*` | Partially completed | Firebase Auth supports email/password and Google sign-in. Create the documented student profile only after the role/profile decision below; do not store passwords in Firestore. |
-| View, update, delete account | View Account; Update Account; Delete Account | `Student` / `Admin` | `lib/auth/*`, `lib/main.dart` | Missing | Needs profile persistence, account screen, and a safe account-deletion workflow. Defer until actor/role rules are resolved. |
-| Record a manual expense with item, price, category, and automatic timestamp | Create Expense | `Expense` (`studentId`, `categoryId`, `itemName`, `price`, `dateTime`, `createdAt`, `updatedAt`) belongs to `Category` | `lib/add_expense_page.dart`, `lib/models/expense.dart` | Partially completed | Manual entry now writes DCD-aligned ownership, quantity, timestamps, source, and category name. `categoryId` remains deferred pending the category ownership conflict. |
-| View, update, delete expenses | View Expense; Update Expense; Delete Expense | `Student` creates 0..* `Expense`; `Expense` belongs to one `Category` | `lib/main.dart`, `lib/add_expense_page.dart`, `lib/expense_list_page.dart` | Partially completed | An authenticated student can now view, edit, and delete only their own queried expenses. Category-ID migration remains deferred pending the documented conflict. |
-| Scan/upload receipt and extract item, price, date; assign category | Scan Receipt extends Create Expense | `Expense.receiptImageUrl`, `Expense.source` | No implementation | Missing | Requires an approved OCR/image-storage implementation and category-keyword rules. Do not represent a failed scan as an actual expense. |
-| Maintain categories | Create/View/Update/Delete Category | `Admin` manages 0..* `Category`; `Expense` belongs to `Category` | Hard-coded labels in `lib/add_expense_page.dart` | Partially completed | Keep the current dropdown temporarily. Do not introduce student or admin category CRUD until the conflict below is resolved. |
-| Create, view, update, delete a weekly or monthly budget | Create/View/Update/Delete Budget | `Student` sets 0..* `Budget` (`amount`, `period`, `startDate`, `endDate`) | `lib/budget_page.dart`, `lib/models/budget.dart`, `lib/services/budget_service.dart` | Completed | Persisted current-period budgets support view, create, edit, and delete. Saving a target records its explicit active budget ID; without a selection, a sole active target remains readable, while multiple active targets are treated as ambiguous. |
-| Show remaining budget and Safe/Warning/Exceeded status | Receive Budget Alert; View Budget | `Budget`; `ShoppingList` uses `Budget` | `lib/main.dart` | Completed | The dashboard now calculates spending inside the selected active weekly/monthly range and uses the documented three statuses. |
-| Notify when approaching or exceeding a budget | Receive Budget Alert | `Student` receives 0..* `Notification` | Notification icon only | Missing | Requires a push-notification design and notification persistence/dispatch decision. It must only trigger on threshold transitions, not every dashboard refresh. |
-| Check potential purchase(s) against the budget without recording an expense | Check Purchase Budget includes Add/Update/Delete Shopping Item List | `ShoppingList` contains 0..* `ShoppingListItem` and uses `Budget` | `lib/budget_check_page.dart` | Partially completed | The documented temporary list now supports manual add, view, update, delete, reset, and projected Safe/Warning/Exceeded feedback without Firestore writes. Image/barcode/OCR input awaits an approved OCR/product service. |
-| View basic spending reports | View Reports | Derived from `Expense`, `Budget`, and `Category` | `lib/reports_page.dart` | Completed | Current budget-period (or current-month fallback) total, item count, remaining budget, and category summary are implemented; no advanced analytics were added. |
-| Admin workflows | UCD associates an Admin with account/category-related use cases | `Admin` manages `Category` | No implementation | Missing | Requires a confirmed role model, admin creation process, and Firestore rules before implementation. |
+## 1. Verification status
 
-## Firebase data alignment
+| Check | Result |
+| --- | --- |
+| `flutter analyze` | No issues found |
+| `flutter test` | 18 tests pass |
+| Firestore rules test (`test/firestore_rules/`) | 26 checks pass |
+| OCR parser self-check (`dart run lib/ocr/receipt_parser_check.dart`) | 24 assertions pass |
+| `flutter build apk --debug` | Builds successfully |
 
-Current `expenses/{expenseId}` documents contain `userId`, `itemName`, `price`,
-`category`, and `date`. This does not yet fully match the DCD. New code should
-use `studentId` as the authoritative ownership field, `dateTime` for the purchase
-time, and `createdAt` / `updatedAt` metadata. During transition, reads may support
-the legacy `userId` / `date` fields so existing student data stays visible.
+---
 
-The budget foundation will use `budgets/{budgetId}` with `studentId`, `amount`,
-`period`, `startDate`, `endDate`, `createdAt`, and `updatedAt`, which directly
-matches the DCD. The active budget is derived from the student's current period;
-creating extra fields or a separate non-DCD budget class is unnecessary.
+## 2. Use case traceability
 
-## Approved decisions (2026-11-10)
+Status values: **Done** means the use case is implemented as specified, apart
+from the approved deviations in section 4.
 
-The conflicts previously listed here were resolved by the project owner. The
-decisions below supersede the earlier entries, including the superseded
-in-memory shopping-list decision.
+| Use case | Status | Implementation files |
+| --- | --- | --- |
+| UCD001 Login | Done | `lib/auth/login_page.dart`, `lib/auth/auth_service.dart`, `lib/auth/auth_gate.dart`, `lib/main.dart` |
+| UCD002 Create Account | Done | `lib/auth/register_page.dart`, `lib/auth/auth_service.dart`, `lib/services/profile_service.dart` |
+| UCD003 View Account | Done | `lib/profile/profile_page.dart`, `lib/services/profile_service.dart`, `lib/models/user_profile.dart` |
+| UCD004 Update Account | Done | `lib/profile/profile_page.dart`, `lib/profile/profile_update_sheets.dart` |
+| UCD005 Delete Account | Done | `lib/profile/delete_account_flow.dart`, `lib/profile/account_deletion_service.dart` |
+| UCD006 Create Expense | Done | `lib/add_expense_page.dart`, `lib/services/expense_service.dart`, `lib/models/expense.dart` |
+| UCD007 Scan Receipt | Done | `lib/ocr/receipt_scan_page.dart`, `lib/ocr/mlkit_ocr_service.dart`, `lib/ocr/receipt_parser.dart`, `lib/ocr/category_keywords.dart`, `lib/ocr/ocr_service.dart` |
+| UCD008 View Expense | Done | `lib/expense_list_page.dart`, `lib/expense_detail_page.dart`, `lib/services/expense_service.dart` |
+| UCD009 Update Expense | Done | `lib/add_expense_page.dart`, `lib/services/expense_service.dart` |
+| UCD010 Delete Expense | Done | `lib/expense_list_page.dart`, `lib/services/expense_service.dart` |
+| UCD011 Create Category | Done | `lib/admin/admin_category_page.dart`, `lib/admin/category_form_sheet.dart`, `lib/admin/category_icon_picker.dart`, `lib/services/category_service.dart` |
+| UCD012 View Category | Done | `lib/admin/admin_category_page.dart`, `lib/admin/category_detail_sheet.dart` |
+| UCD013 Update Category | Done | `lib/admin/category_form_sheet.dart`, `lib/services/category_service.dart` |
+| UCD014 Delete Category | Done, with a residual risk (section 4.6) | `lib/admin/admin_category_page.dart`, `lib/services/category_service.dart`, `firestore.rules` |
+| UCD015 Create Budget | Done | `lib/budget_page.dart`, `lib/services/budget_service.dart`, `lib/models/budget.dart` |
+| UCD016 View Budget | Done | `lib/main.dart`, `lib/budget_page.dart`, `lib/models/budget.dart` |
+| UCD017 Update Budget | Done | `lib/budget_page.dart`, `lib/services/budget_service.dart` |
+| UCD018 Delete Budget | Done | `lib/budget_page.dart`, `lib/services/budget_service.dart` |
+| UCD019 Receive Budget Alert | Done, as an on-device alert (section 4.1) | `lib/services/budget_alert_service.dart`, `lib/notifications/local_push_notification_service.dart`, `lib/notifications/notifications_page.dart`, `lib/notifications/notification_bootstrap.dart`, `lib/services/notification_service.dart`, `lib/models/app_notification.dart` |
+| UCD020 Check Purchase Budget | Done | `lib/budget_check_page.dart`, `lib/shopping/shopping_list_screen.dart`, `lib/models/shopping_list.dart` |
+| UCD021 Add Shopping Item List | Done | `lib/shopping/shopping_item_editor.dart`, `lib/shopping/shopping_list_screen.dart`, `lib/services/shopping_list_service.dart` |
+| UCD022 Update Shopping Item List | Done | `lib/shopping/shopping_item_editor.dart`, `lib/services/shopping_list_service.dart` |
+| UCD023 Delete Shopping Item List | Done | `lib/shopping/shopping_list_screen.dart`, `lib/services/shopping_list_service.dart` |
+| UCD024 View Reports | Done | `lib/reports_page.dart`, `lib/models/budget.dart`, `lib/models/expense.dart` |
 
-1. **Default categories:** the catalogue keeps all **13** entries, including
-   `Accommodation`. The SRS figure of 12 will be corrected instead of the code.
-2. **Shopping-list persistence (supersedes the previous decision):** the
-   temporary list now follows the DCD and SDD and is stored in Firestore as
-   `shoppingLists/{studentId}` with an `items` subcollection. Items are still
-   never recorded as expenses and never change the budget.
-3. **Category ownership:** categories are managed by the **Admin only**, as in
-   the SRS and SDD. Students only read the catalogue.
+### Supporting components
+
+| Component | Purpose |
+| --- | --- |
+| `lib/app_routes.dart` | Single named-route table for every screen reached from a dashboard |
+| `lib/models/budget.dart` | `SpendingStatus`, the one Safe / Warning / Exceeded rule, and `BudgetRange.forPeriodOffset` |
+| `lib/models/app_category.dart` | `Category` plus the 13 seeded defaults and the fixed icon table |
+| `lib/services/push_notification_service.dart` | Contract plus the registry the notification implementation plugs into |
+| `firestore.rules` | Access control, proven by `test/firestore_rules/` |
+
+---
+
+## 3. Approved decisions
+
+Recorded on 2026-11-10. These supersede the conflicts listed in earlier
+versions of this document.
+
+1. **Default categories:** 13 entries are kept, including `Accommodation`. The
+   SRS figure of 12 is to be corrected.
+2. **Shopping-list persistence:** the list follows the DCD and SDD and lives in
+   `shoppingLists/{studentId}` with an `items` subcollection. This reverses the
+   earlier decision to keep it in memory.
+3. **Category ownership:** categories are managed by the administrator only.
 4. **Quantity and note:** expenses carry `quantity` (default 1) and `note`, and
-   every total is `price x quantity`. Only the expense form shows a unit price.
-5. **Category identifiers:** the `categories` documents reuse the existing
-   slugs (`food-beverages`, ...) as document IDs, so expenses recorded before
-   the catalogue existed keep a valid `categoryId`.
+   every total is `price x quantity`.
+5. **Category identifiers:** `categories` document IDs reuse the original slugs
+   (`food-beverages`, ...), so expenses recorded before the catalogue existed
+   keep a valid `categoryId`.
 6. **Platform:** Android only, tested on an Android Studio emulator with Google
    Play. No iOS configuration is included and no iOS testing is claimed.
 7. **Account deletion:** a Google account has no password, so deletion
-   re-authenticates through Google instead.
+   re-authenticates through Google.
 8. **Admin provisioning:** the admin role is set by hand in the Firebase
-   Console (`docs/admin_setup.md`). There is no admin registration screen.
+   Console. There is no admin registration screen.
+9. **UCD014 in-use check:** the administrator may run a list query against
+   `expenses` that returns at most one document. See section 4.6.
 
-### Technology decisions
+---
 
-| Area | Chosen | Consequence |
+## 4. Deviations from the SRS and SDD
+
+### 4.1 On-device notifications instead of push notifications
+
+The SRS and SDD describe Firebase Cloud Messaging. Sending a push from a server
+requires Cloud Functions and therefore the paid Blaze plan, which is out of
+scope for this project.
+
+**Implemented instead:** `flutter_local_notifications` raises the alert on the
+device at the moment the expense is saved, and the alert is also stored in the
+`notifications` collection so it can be read later on the Notifications page.
+The student sees the same thing: a notification in the tray plus a record in
+the app. Only the delivery mechanism differs.
+
+Affected: SDD 2.1, 2.2, 4.1 (`PushNotificationService`), SRS UCD019.
+
+### 4.2 Receipt and profile images are not uploaded
+
+The SDD stores images in Firebase Cloud Storage. Cloud Storage requires the
+Blaze plan on this project, so no image is uploaded.
+
+**Implemented instead:** the picked image is read on the device by ML Kit and
+then discarded. `Expense.receiptImageUrl`, `ShoppingListItem.imageUrl` and
+`UserProfile.profileImageUrl` exist in the model and in Firestore but are
+always null. The expense details screen states that the receipt was read on the
+phone and not stored, rather than showing a missing image.
+
+Affected: SDD tables 3.1, 3.4, 3.7, and `StorageService` in SDD 4.1, which is
+not implemented.
+
+### 4.3 Thirteen default categories, not twelve
+
+SRS UCD011 note 1 lists 12 default categories. The application ships 13: the
+same 12 plus `Accommodation`, which was already in the expense dropdown before
+the catalogue existed. Keeping it avoids orphaning expenses already recorded
+against it. The SRS figure should be updated to 13.
+
+### 4.4 The shopping list is persistent, not discarded
+
+The FYP report describes the pre-purchase list as temporary and discarded when
+the screen closes. The DCD and SDD model it as stored data. The stored model
+was chosen, so the on-screen wording changed from promising the list is
+discarded to stating that it is saved and that no item in it is recorded as an
+expense. Items still never reach `expenses` and never change the budget.
+
+### 4.5 User-facing messages that SRS v1.2 does not specify
+
+Eight messages were needed to complete the approved flows. They should be added
+to the SRS before submission.
+
+| Message | Use case | Why it was needed |
 | --- | --- | --- |
-| Budget alerts | `flutter_local_notifications` | On-device alerts, Spark plan, no Cloud Functions. Recorded as a documented deviation from the SRS wording "push notification". |
-| OCR | `google_mlkit_text_recognition` | On-device, no cloud cost, matches the SDD. |
-| Receipt images | Not uploaded | Cloud Storage is not enabled, so `receiptImageUrl` and `imageUrl` stay null. Documented deviation from SDD 3.4 and 3.7. |
-
-## Resolved: UCD014 in-use check versus SRS 2.3 (2026-11-10)
-
-Deleting a category must first check whether an expense still uses it
-(SDD 5.3.2.5), while SRS 2.3 says the admin cannot view student expense
-records. Approved resolution: option (a) with a restriction. An administrator
-may run a list query against `expenses` that returns at most one document, and
-may never read an expense by ID. Admin screens show only the yes or no result.
-
-Verified limitation: `request.query.limit` is enforceable in security rules but
-the `where()` filters of a query are not, so the `categoryId` filter lives in
-`CategoryService.isCategoryInUse()` rather than in the rules. The rules are
-covered by an automated emulator test in `test/firestore_rules/` (26 checks).
-
-## Implementation status (2026-11-10)
-
-Phase 1 (shared foundation) and phase 2 (features) are complete. The project
-analyses cleanly, 14 Dart unit tests pass, 26 Firestore rules checks pass, the
-OCR parser self-check passes, and a debug APK builds.
-
-| Use case | Status |
-| --- | --- |
-| UCD001 Login | Done, now role aware |
-| UCD002 Create Account | Done |
-| UCD003 View Account | Done |
-| UCD004 Update Account | Done |
-| UCD005 Delete Account | Done, with Google re-authentication |
-| UCD006 Create Expense | Done, with quantity and note |
-| UCD007 Scan Receipt | Done, on-device OCR, no image upload |
-| UCD008 View Expense | Partial: list and details exist, filters are outstanding |
-| UCD009 Update Expense | Done |
-| UCD010 Delete Expense | Done |
-| UCD011 to UCD014 Categories | Done, admin only |
-| UCD015 to UCD018 Budget | Done |
-| UCD019 Receive Budget Alert | Done, on-device notification plus an in-app list |
-| UCD020 to UCD023 Shopping list | Done, stored in Firestore |
-| UCD024 View Reports | Partial: totals and category summary exist; the weekly/monthly selector and the category drill-down are outstanding |
-
-## Messages introduced that are not in SRS v1.2
-
-These were needed to make the approved flows usable and should be added to the
-SRS before submission.
-
-| Message | Use case | Reason |
-| --- | --- | --- |
-| `Current password is incorrect.` | UCD004 | Re-authentication is required before a password change, and the SRS gives no wording for a wrong current password. |
+| `Current password is incorrect.` | UCD004 | Re-authentication precedes a password change; the SRS gives no wording for a wrong current password. |
 | `Enter your current password.` | UCD004 | Validation for the re-authentication field. |
-| `The new passwords do not match.` | UCD004 | The change-password form confirms the new password. |
+| `The new passwords do not match.` | UCD004 | The form confirms the new password. |
 | `Please choose the Google account you are deleting. Account not deleted.` | UCD005 | Google re-authentication can return a different account than the one being deleted. |
-| `Please select a category` | UCD007 | A receipt line whose keyword matched nothing has no category, and the SRS only says the field is left unselected. |
-| `Add at least one item before saving.` | UCD007 | The review list can be emptied by removing every extracted row. |
+| `Please select a category` | UCD007 | A receipt line whose keyword matched nothing has no category; the SRS only says the field is left unselected. |
+| `Add at least one item before saving.` | UCD007 | Every extracted row can be removed during review. |
 | `N default categories added.` | UCD011 | Feedback for the first-time seeding, which the SRS does not describe. |
+| `No expenses match your filters.` | UCD008 | The SRS only covers an empty expense list, not an empty filter result. |
 
-## Remaining backlog
+### 4.6 Residual risk in the UCD014 in-use check
 
-1. UCD008: filter the expense list by date range and category.
-2. UCD024: weekly and monthly selector, choosing another week or month, and
-   tapping a category to list its expenses.
-3. UCD006: suggest recently purchased items while typing an item name.
-4. Optional: close the residual admin read access described above by keeping a
-   category usage counter outside the `expenses` collection.
+UCD014 requires the administrator to check whether a category is still used by
+an expense, while SRS 2.3 states the administrator cannot view student expense
+records. The approved compromise allows a list query against `expenses` that
+returns at most one document.
+
+**Verified platform limitation:** Firestore security rules can enforce
+`request.query.limit` but cannot inspect a query's `where()` filters. The
+`categoryId` filter is therefore applied by
+`CategoryService.isCategoryInUse()`, not by the rules, and an administrator
+could retrieve one arbitrary expense document at a time. Reading an expense by
+ID, and reading budgets, shopping lists and student profiles, all stay denied,
+and no admin screen displays expense data. The `PROBE` case in
+`test/firestore_rules/rules_test.mjs` documents the gap.
+
+Closing it completely would require keeping the category usage count outside
+the `expenses` collection.
+
+### 4.7 Not implemented, and out of scope by agreement
+
+Barcode scanning and a product database (FYP report section 1.5), integration
+with online banking or e-wallet services, and advanced financial analytics.
+These are excluded by the project scope in SRS 1.2.
+
+---
+
+## 5. Firebase setup required before testing
+
+See `docs/admin_setup.md` for the steps: publish `firestore.rules`, register
+the debug SHA-1 fingerprint for Google Sign-In, and grant the admin role by
+hand in the Firebase Console.
