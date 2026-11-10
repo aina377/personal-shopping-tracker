@@ -42,34 +42,56 @@ The budget foundation will use `budgets/{budgetId}` with `studentId`, `amount`,
 matches the DCD. The active budget is derived from the student's current period;
 creating extra fields or a separate non-DCD budget class is unnecessary.
 
-## Documentation conflicts and decisions required
+## Approved decisions (2026-11-10)
 
-1. **Category ownership conflict:** the UCD associates the Student with
-   Create/View/Update/Delete Category, while the DCD says an Admin manages
-   categories and each expense belongs to a category. The report only requires a
-   category dropdown and does not identify the managing actor. Options are:
-   (a) student-managed personal categories, (b) admin-managed shared categories,
-   or (c) a fixed admin-provisioned catalogue. Category CRUD is deliberately not
-   implemented until this is decided.
-2. **Actor/scope ambiguity:** the FYP report scopes the application to UiTM Jasin
-   students, but the UCD/DCD include an Admin. No role field, admin provisioning
-   process, or permission policy is specified. Student workflows can proceed;
-   implementing an admin area or Firestore access policy needs confirmation.
-3. **Shopping-list persistence mismatch:** the DCD models `ShoppingList` and
-   `ShoppingListItem`, whereas the report explicitly says the pre-purchase list is
-   temporary, not persisted, and discarded when closed/reset. The report is the
-   behavioral authority, so the eventual budget-check UI will keep its list only
-   in memory; the DCD relationship is documented as a justified deviation.
-4. **Barcode wording mismatch:** Section 1.3 describes price-tag/product-label
-   image scanning, while Section 1.5 additionally mentions barcode scanning and
-   a product database. Both need a chosen product/OCR provider and a data source;
-   neither is introduced silently.
+The conflicts previously listed here were resolved by the project owner. The
+decisions below supersede the earlier entries, including the superseded
+in-memory shopping-list decision.
 
-## Development priority after the audit
+1. **Default categories:** the catalogue keeps all **13** entries, including
+   `Accommodation`. The SRS figure of 12 will be corrected instead of the code.
+2. **Shopping-list persistence (supersedes the previous decision):** the
+   temporary list now follows the DCD and SDD and is stored in Firestore as
+   `shoppingLists/{studentId}` with an `items` subcollection. Items are still
+   never recorded as expenses and never change the budget.
+3. **Category ownership:** categories are managed by the **Admin only**, as in
+   the SRS and SDD. Students only read the catalogue.
+4. **Quantity and note:** expenses carry `quantity` (default 1) and `note`, and
+   every total is `price x quantity`. Only the expense form shows a unit price.
+5. **Category identifiers:** the `categories` documents reuse the existing
+   slugs (`food-beverages`, ...) as document IDs, so expenses recorded before
+   the catalogue existed keep a valid `categoryId`.
+6. **Platform:** Android only, tested on an Android Studio emulator with Google
+   Play. No iOS configuration is included and no iOS testing is claimed.
+7. **Account deletion:** a Google account has no password, so deletion
+   re-authenticates through Google instead.
+8. **Admin provisioning:** the admin role is set by hand in the Firebase
+   Console (`docs/admin_setup.md`). There is no admin registration screen.
 
-1. Implement OCR/receipt imaging and notification delivery once their required
-   platform services are selected and configured.
-2. Resolve the category and role/admin conflicts before category CRUD, account
-   profile management, or administrator workflows are added.
-3. Add Firestore security rules and test authenticated student isolation against
-   the deployed Firebase project.
+### Technology decisions
+
+| Area | Chosen | Consequence |
+| --- | --- | --- |
+| Budget alerts | `flutter_local_notifications` | On-device alerts, Spark plan, no Cloud Functions. Recorded as a documented deviation from the SRS wording "push notification". |
+| OCR | `google_mlkit_text_recognition` | On-device, no cloud cost, matches the SDD. |
+| Receipt images | Not uploaded | Cloud Storage is not enabled, so `receiptImageUrl` and `imageUrl` stay null. Documented deviation from SDD 3.4 and 3.7. |
+
+## Open question still blocking UCD014
+
+Deleting a category must first check whether an expense still uses it
+(SDD 5.3.2.5), but SRS section 2.3 states the admin cannot view student expense
+records. `firestore.rules` currently follows SRS 2.3, so the check is denied and
+no category can be deleted. Resolve by either allowing the admin to read
+expenses, or by maintaining a usage counter outside the `expenses` collection.
+
+## Development priority
+
+1. Phase 1 (done): shared models, Firestore services, role-based routing,
+   security rules, admin setup guide and category seeding.
+2. Phase 2: Profile (UCD003 to UCD005), Admin category CRUD (UCD011 to
+   UCD014), Notifications and budget alerts (UCD019), Scan Receipt OCR
+   (UCD007 and UCD021), and the Firestore-backed shopping list (UCD020 to
+   UCD023).
+3. Remaining backlog: quantity and note fields on the expense form, recent-item
+   suggestions (UCD006), expense filters (UCD008), and the weekly/monthly
+   selector plus category drill-down on the reports screen (UCD024).
