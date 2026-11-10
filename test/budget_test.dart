@@ -26,6 +26,52 @@ void main() {
     expect(range.contains(DateTime(2026, 3, 1)), isFalse);
   });
 
+  group('report period navigation', () {
+    test('offset 0 is the period containing the reference date', () {
+      final range = BudgetRange.forPeriodOffset(
+        BudgetPeriod.monthly,
+        0,
+        from: DateTime(2026, 11, 10),
+      );
+
+      expect(range.start, DateTime(2026, 11, 1));
+      expect(range.end, DateTime(2026, 11, 30));
+    });
+
+    test('stepping back from January lands in the previous December', () {
+      final range = BudgetRange.forPeriodOffset(
+        BudgetPeriod.monthly,
+        -1,
+        from: DateTime(2027, 1, 15),
+      );
+
+      expect(range.start, DateTime(2026, 12, 1));
+      expect(range.end, DateTime(2026, 12, 31));
+    });
+
+    test('stepping back from the 31st does not skip a month', () {
+      final range = BudgetRange.forPeriodOffset(
+        BudgetPeriod.monthly,
+        -1,
+        from: DateTime(2026, 3, 31),
+      );
+
+      expect(range.start, DateTime(2026, 2, 1));
+      expect(range.end, DateTime(2026, 2, 28));
+    });
+
+    test('stepping back two weeks keeps Monday to Sunday', () {
+      final range = BudgetRange.forPeriodOffset(
+        BudgetPeriod.weekly,
+        -2,
+        from: DateTime(2026, 11, 10),
+      );
+
+      expect(range.start, DateTime(2026, 10, 26));
+      expect(range.end, DateTime(2026, 11, 1));
+    });
+  });
+
   test('multiple active budgets require an explicit selection', () {
     final date = DateTime(2026, 10, 20);
     final weekly = _budget(

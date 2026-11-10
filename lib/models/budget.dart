@@ -71,6 +71,32 @@ class BudgetRange {
     );
   }
 
+  /// The period [offset] steps away from [from]: 0 is the period containing
+  /// [from], -1 the one before it, and so on.
+  ///
+  /// Month arithmetic is done on the first of the month so stepping back from
+  /// the 31st never slips into the wrong month, and so January steps back into
+  /// December of the previous year.
+  factory BudgetRange.forPeriodOffset(
+    BudgetPeriod period,
+    int offset, {
+    DateTime? from,
+  }) {
+    final reference = from ?? DateTime.now();
+
+    if (period == BudgetPeriod.weekly) {
+      return BudgetRange.forPeriod(
+        period,
+        reference.add(Duration(days: 7 * offset)),
+      );
+    }
+
+    return BudgetRange.forPeriod(
+      period,
+      DateTime(reference.year, reference.month + offset),
+    );
+  }
+
   bool contains(DateTime date) {
     final day = _dateOnly(date);
     return !day.isBefore(_dateOnly(start)) && !day.isAfter(_dateOnly(end));
