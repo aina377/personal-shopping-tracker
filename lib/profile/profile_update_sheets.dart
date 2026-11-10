@@ -1,0 +1,436 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../models/user_profile.dart';
+import '../services/profile_service.dart';
+
+/// UCD004 messages taken from the SRS.
+const String kNameEmptyMessage = 'Name cannot be empty.';
+const String kPasswordTooShortMessage =
+    'Password must be at least 6 characters.';
+const String kProfileUpdatedMessage = 'Profile updated successfully!';
+const String kUpdateConnectionErrorMessage =
+    'Connection error. Please try again.';
+
+/// Shortest password Firebase Authentication accepts.
+const int kMinimumPasswordLength = 6;
+
+/// UCD004. Lets the student change the display name.
+///
+/// Returns true when the name was saved, so the caller can show the success
+/// message. Cancelling returns false and nothing is written.
+Future<bool> showEditNameSheet(
+  BuildContext context, {
+  required UserProfile profile,
+}) async {
+  final controller = TextEditingController(text: profile.displayName);
+  final result = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) {
+      return _EditNameSheet(profile: profile, controller: controller);
+    },
+  );
+  controller.dispose();
+  return result ?? false;
+}
+
+/// UCD004. Changes the password after re-authenticating with the current one.
+///
+/// Returns true when the password was changed. Cancelling returns false and
+/// the stored password is untouched.
+Future<bool> showChangePasswordSheet(BuildContext context) async {
+  final result = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) => const _ChangePasswordSheet(),
+  );
+  return result ?? false;
+}
+
+/// Maps a failure to the wording used by the rest of the application.
+String updateErrorMessage(Object error) {
+  if (error is FirebaseAuthException) {
+    switch (error.code) {
+      case 'wrong-password':
+      case 'invalid-credential':
+      case 'invalid-email':
+      case 'user-mismatch':
+        return 'Current password is incorrect.';
+      case 'weak-password':
+        return kPasswordTooShortMessage;
+      case 'requires-recent-login':
+        return 'Please sign in again before changing your password.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+    }
+  }
+
+  // Everything else (including `network-request-failed` and any Firestore
+  // failure) is reported with the SRS network failure message.
+  return kUpdateConnectionErrorMessage;
+}
+
+class _EditNameSheet extends StatefulWidget {
+  const _EditNameSheet({required this.profile, required this.controller});
+
+  final UserProfile profile;
+  final TextEditingController controller;
+
+  @override
+  State<_EditNameSheet> createState() => _EditNameSheetState();
+}
+
+class _EditNameSheetState extends State<_EditNameSheet> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final ProfileService _profileService = ProfileService();
+  bool _saving = false;
+  String? _errorMessage;
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _saving = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await _profileService.updateDisplayName(
+        uid: widget.profile.uid,
+        displayName: widget.controller.text,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorMessage = updateErrorMessage(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SheetLayout(
+      title: 'Edit name',
+      subtitle: 'Your name is shown on your dashboard and your account page.',
+      children: [
+        Form(
+          key: _formKey,
+          child: TextFormField(
+            controller: widget.controller,
+            enabled: !_saving,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Name',
+              prefixIcon: Icon(Icons.person_outline),
+              border: OutlineInputBorder(),
+            ),
+            validator: (value) {
+              if ((value ?? '').trim().isEmpty) return kNameEmptyMessage;
+              return null;
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+        _ReadOnlyEmailNotice(email: widget.profile.email),
+        if (_errorMessage != null) _SheetError(message: _errorMessage!),
+        const SizedBox(height: 24),
+        _SheetActions(
+          saving: _saving,
+          saveLabel: 'Save changes',
+          savingLabel: 'Saving...',
+          onSave: _save,
+        ),
+      ],
+    );
+  }
+}
+
+class _ChangePasswordSheet extends StatefulWidget {
+  const _ChangePasswordSheet();
+
+  @override
+  State<_ChangePasswordSheet> createState() => _ChangePasswordSheetState();
+}
+
+class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _currentPasswordController =
+      TextEditingController();
+  final TextEditingController _newPasswordController = TextEditingController();
+  final TextEditingController _confirmPasswordController =
+      TextEditingController();
+  bool _saving = false;
+  bool _obscure = true;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _currentPasswordController.dispose();
+    _newPasswordController.dispose();
+    _confirmPasswordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+    final email = user?.email;
+
+    if (user == null || email == null || email.isEmpty) {
+      setState(() => _errorMessage = kUpdateConnectionErrorMessage);
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _errorMessage = null;
+    });
+
+    try {
+      // Changing a password always requires a fresh credential first.
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(
+          email: email,
+          password: _currentPasswordController.text,
+        ),
+      );
+      await user.updatePassword(_newPasswordController.text);
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorMessage = updateErrorMessage(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SheetLayout(
+      title: 'Change password',
+      subtitle:
+          'Confirm your current password first, then choose a new one of at '
+          'least $kMinimumPasswordLength characters.',
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _currentPasswordController,
+                enabled: !_saving,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: 'Current password',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    tooltip: _obscure ? 'Show passwords' : 'Hide passwords',
+                  ),
+                ),
+                validator: (value) {
+                  if ((value ?? '').isEmpty) {
+                    return 'Enter your current password.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _newPasswordController,
+                enabled: !_saving,
+                obscureText: _obscure,
+                decoration: const InputDecoration(
+                  labelText: 'New password',
+                  prefixIcon: Icon(Icons.lock_reset_outlined),
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  if ((value ?? '').length < kMinimumPasswordLength) {
+                    return kPasswordTooShortMessage;
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _confirmPasswordController,
+                enabled: !_saving,
+                obscureText: _obscure,
+                decoration: const InputDecoration(
+                  labelText: 'Confirm new password',
+                  prefixIcon: Icon(Icons.lock_reset_outlined),
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  if ((value ?? '').length < kMinimumPasswordLength) {
+                    return kPasswordTooShortMessage;
+                  }
+                  if (value != _newPasswordController.text) {
+                    return 'The new passwords do not match.';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+        if (_errorMessage != null) _SheetError(message: _errorMessage!),
+        const SizedBox(height: 24),
+        _SheetActions(
+          saving: _saving,
+          saveLabel: 'Update password',
+          savingLabel: 'Updating...',
+          onSave: _save,
+        ),
+      ],
+    );
+  }
+}
+
+class _SheetLayout extends StatelessWidget {
+  const _SheetLayout({
+    required this.title,
+    required this.subtitle,
+    required this.children,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        24,
+        24,
+        24,
+        24 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Text(subtitle, style: const TextStyle(color: Colors.grey)),
+          const SizedBox(height: 20),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+/// UCD004: the email address is the login identity and stays read-only.
+class _ReadOnlyEmailNotice extends StatelessWidget {
+  const _ReadOnlyEmailNotice({required this.email});
+
+  final String email;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEAF0EB),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.lock_outline, size: 20, color: Color(0xFF547A65)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '$email cannot be changed because it is your login identity.',
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SheetError extends StatelessWidget {
+  const _SheetError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, size: 20, color: Colors.red.shade700),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(color: Colors.red.shade700, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SheetActions extends StatelessWidget {
+  const _SheetActions({
+    required this.saving,
+    required this.saveLabel,
+    required this.savingLabel,
+    required this.onSave,
+  });
+
+  final bool saving;
+  final String saveLabel;
+  final String savingLabel;
+  final Future<void> Function() onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: saving ? null : onSave,
+          icon: saving
+              ? const SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined),
+          label: Text(saving ? savingLabel : saveLabel),
+        ),
+        const SizedBox(height: 8),
+        // Cancel leaves everything unchanged (UCD004 alternative course).
+        TextButton(
+          onPressed: saving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
+  }
+}
