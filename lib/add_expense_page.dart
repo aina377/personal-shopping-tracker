@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'models/app_category.dart';
 import 'models/expense.dart';
+import 'ocr/receipt_scan_page.dart';
 import 'services/expense_service.dart';
 
 class AddExpensePage extends StatefulWidget {
@@ -36,6 +37,8 @@ class _AddExpensePageState extends State<AddExpensePage> {
   final _formKey = GlobalKey<FormState>();
   final _itemNameController = TextEditingController();
   final _priceController = TextEditingController();
+  final _quantityController = TextEditingController(text: '1');
+  final _noteController = TextEditingController();
   final _expenseService = ExpenseService();
 
   String _selectedCategory = _categories.first.categoryId;
@@ -45,6 +48,8 @@ class _AddExpensePageState extends State<AddExpensePage> {
   void dispose() {
     _itemNameController.dispose();
     _priceController.dispose();
+    _quantityController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
@@ -56,6 +61,8 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
     _itemNameController.text = expense.itemName;
     _priceController.text = expense.price.toStringAsFixed(2);
+    _quantityController.text = expense.quantity.toString();
+    _noteController.text = expense.note;
     if (_categories.any(
       (category) =>
           category.categoryId == expense.categoryId ||
@@ -71,6 +78,20 @@ class _AddExpensePageState extends State<AddExpensePage> {
     }
   }
 
+  /// UCD007 entry point. The receipt screen saves its own reviewed expenses,
+  /// so this form only closes itself when something was saved.
+  Future<void> _openReceiptScan() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (context) => ReceiptScanPage(studentId: widget.studentId),
+      ),
+    );
+
+    if (!mounted || saved != true) return;
+
+    Navigator.pop(context, <String, dynamic>{'source': 'receipt'});
+  }
+
   Future<void> _saveExpense() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -82,6 +103,8 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
     final itemName = _itemNameController.text.trim();
     final price = double.parse(_priceController.text.trim());
+    final quantity = int.parse(_quantityController.text.trim());
+    final note = _noteController.text.trim();
     final now = DateTime.now();
     final existingExpense = widget.existingExpense;
     final purchaseDate = existingExpense?.dateTime ?? now;
@@ -97,8 +120,8 @@ class _AddExpensePageState extends State<AddExpensePage> {
               category: category,
               itemName: itemName,
               price: price,
-              quantity: 1,
-              note: '',
+              quantity: quantity,
+              note: note,
               dateTime: purchaseDate,
             )
           : existingExpense.id;
@@ -108,8 +131,8 @@ class _AddExpensePageState extends State<AddExpensePage> {
           category: category,
           itemName: itemName,
           price: price,
-          quantity: existingExpense.quantity,
-          note: existingExpense.note,
+          quantity: quantity,
+          note: note,
         );
       }
 
@@ -168,6 +191,65 @@ class _AddExpensePageState extends State<AddExpensePage> {
                   'Enter your item details to track your spending.',
                   style: TextStyle(color: Colors.grey, fontSize: 14),
                 ),
+                if (widget.existingExpense == null) ...[
+                  const SizedBox(height: 20),
+                  Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: _isSaving ? null : _openReceiptScan,
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFE0E5DE)),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFEAF0EB),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.document_scanner_outlined,
+                                color: Color(0xFF547A65),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Scan Receipt',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                  SizedBox(height: 4),
+                                  Text(
+                                    'Read the items from a receipt photo '
+                                    'instead of typing them.',
+                                    style: TextStyle(
+                                      color: Colors.grey,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right, color: Colors.grey),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+
                 const SizedBox(height: 28),
 
                 const Text(
@@ -242,6 +324,40 @@ class _AddExpensePageState extends State<AddExpensePage> {
                 const SizedBox(height: 22),
 
                 const Text(
+                  'Quantity',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _quantityController,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    hintText: 'e.g. 1',
+                    prefixIcon: const Icon(Icons.numbers_outlined),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE0E5DE)),
+                    ),
+                  ),
+                  validator: (value) {
+                    final quantity = int.tryParse((value ?? '').trim());
+
+                    if (quantity == null || quantity < 1) {
+                      return 'Enter a quantity of at least 1';
+                    }
+
+                    return null;
+                  },
+                ),
+
+                const SizedBox(height: 22),
+
+                const Text(
                   'Category',
                   style: TextStyle(fontWeight: FontWeight.w600),
                 ),
@@ -277,6 +393,33 @@ class _AddExpensePageState extends State<AddExpensePage> {
                 ),
 
                 const SizedBox(height: 22),
+
+                const Text(
+                  'Note (optional)',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _noteController,
+                  maxLines: 3,
+                  maxLength: 200,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    hintText: 'e.g. Lunch with classmates',
+                    alignLabelWithHint: true,
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE0E5DE)),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 10),
 
                 Container(
                   padding: const EdgeInsets.all(14),
