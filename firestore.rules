@@ -1,0 +1,105 @@
+rules_version = '2';
+
+// Security rules for the Personal Shopping Tracker (SRS 4.2 Access Control).
+//
+// Students may only read and write their own records. The shared category
+// catalogue is readable by every signed-in user but writable only by an
+// administrator. No one can grant themselves the admin role from the app.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Reads the caller's profile to check the role. The admin role is only
+    // ever set by hand in the Firebase Console (see docs/admin_setup.md).
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // The document being written belongs to the caller.
+    function ownsIncoming() {
+      return isSignedIn() && request.resource.data.studentId == request.auth.uid;
+    }
+
+    // The stored document belongs to the caller.
+    function ownsExisting() {
+      return isSignedIn() && resource.data.studentId == request.auth.uid;
+    }
+
+    // ---- Profiles -------------------------------------------------------
+    // A student may create and maintain only their own profile, and may never
+    // change their own role.
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+                    && request.resource.data.role == 'student';
+      allow update: if isOwner(uid)
+                    && request.resource.data.role == resource.data.role;
+      allow delete: if isOwner(uid);
+
+      // Active budget selection, stored per student.
+      match /settings/{settingId} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    // ---- Expenses -------------------------------------------------------
+    // OPEN QUESTION (UCD014 vs SRS 2.3): deleting a category must first check
+    // whether any expense still uses it, but SRS section 2.3 states the admin
+    // cannot view student expense records. These rules follow SRS 2.3, so the
+    // in-use check is denied for an admin and no category can be deleted yet.
+    // Resolve by either (a) adding `|| isAdmin()` to the read rule below, or
+    // (b) maintaining a usage counter outside the expenses collection.
+    match /expenses/{expenseId} {
+      allow read, delete: if ownsExisting();
+      allow create: if ownsIncoming();
+      allow update: if ownsExisting() && ownsIncoming();
+    }
+
+    // ---- Budgets --------------------------------------------------------
+    match /budgets/{budgetId} {
+      allow read, delete: if ownsExisting();
+      allow create: if ownsIncoming();
+      allow update: if ownsExisting() && ownsIncoming();
+    }
+
+    // ---- Budget alerts --------------------------------------------------
+    match /notifications/{notificationId} {
+      allow read, delete: if ownsExisting();
+      allow create: if ownsIncoming();
+      allow update: if ownsExisting() && ownsIncoming();
+    }
+
+    // ---- Temporary shopping list ----------------------------------------
+    // The document ID is the student UID, so ownership is checked by ID and
+    // every planned item inherits it.
+    match /shoppingLists/{studentId} {
+      allow read, write: if isOwner(studentId);
+
+      match /items/{itemId} {
+        allow read, write: if isOwner(studentId);
+      }
+    }
+
+    // ---- Shared category catalogue --------------------------------------
+    // Students read it to fill the category dropdown; only an administrator
+    // may create, update or delete a category.
+    match /categories/{categoryId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Anything not listed above is denied.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

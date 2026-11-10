@@ -1,1 +1,25 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"personal-shopping-tracke-9b3a0","appId":"1:735755676769:android:fbd69cc29fd9922140ce20","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"personal-shopping-tracke-9b3a0","configurations":{"android":"1:735755676769:android:fbd69cc29fd9922140ce20"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "personal-shopping-tracke-9b3a0",
+          "appId": "1:735755676769:android:fbd69cc29fd9922140ce20",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "personal-shopping-tracke-9b3a0",
+          "configurations": {
+            "android": "1:735755676769:android:fbd69cc29fd9922140ce20"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}
