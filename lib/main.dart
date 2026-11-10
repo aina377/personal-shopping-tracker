@@ -4,15 +4,15 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import 'firebase_options.dart';
 import 'add_expense_page.dart';
+import 'admin/admin_dashboard_page.dart';
+import 'app_routes.dart';
 import 'auth/auth_gate.dart';
 import 'auth/auth_service.dart';
-import 'budget_page.dart';
-import 'budget_check_page.dart';
-import 'expense_list_page.dart';
 import 'models/budget.dart';
 import 'models/budget_settings.dart';
 import 'models/expense.dart';
-import 'reports_page.dart';
+import 'models/user_profile.dart';
+import 'notifications/notification_bootstrap.dart';
 import 'services/budget_service.dart';
 import 'services/expense_service.dart';
 
@@ -20,6 +20,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  // Registers the device notification implementation. Phase 1 ships a no-op,
+  // so this is safe before the notification feature exists.
+  await configureNotifications();
 
   runApp(const PersonalShoppingTrackerApp());
 }
@@ -45,18 +49,26 @@ class PersonalShoppingTrackerApp extends StatelessWidget {
         ),
         fontFamily: 'Roboto',
       ),
+      onGenerateRoute: AppRoutes.onGenerateRoute,
       home: AuthGate(
-        authenticatedBuilder: (user) =>
-            DashboardPage(key: ValueKey(user.uid), user: user),
+        studentBuilder: (user, profile) =>
+            DashboardPage(key: ValueKey(user.uid), user: user, profile: profile),
+        adminBuilder: (user, profile) =>
+            AdminDashboardPage(key: ValueKey(user.uid), profile: profile),
       ),
     );
   }
 }
 
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({required this.user, super.key});
+  const DashboardPage({
+    required this.user,
+    required this.profile,
+    super.key,
+  });
 
   final User user;
+  final UserProfile profile;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -139,45 +151,29 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  Future<void> _openBudget() {
-    return Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (context) => BudgetPage(studentId: widget.user.uid),
-      ),
+  Future<void> _openRoute(String routeName, {Object? arguments}) {
+    return Navigator.of(context).pushNamed<void>(
+      routeName,
+      arguments: arguments ?? widget.user.uid,
     );
   }
+
+  Future<void> _openBudget() => _openRoute(AppRoutes.budget);
 
   Future<void> _openExpenses() async {
     setState(() => selectedIndex = 1);
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (context) => ExpenseListPage(studentId: widget.user.uid),
-      ),
-    );
+    await _openRoute(AppRoutes.expenses);
     if (mounted) setState(() => selectedIndex = 0);
   }
 
-  Future<void> _openBudgetCheck() {
-    return Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (context) => BudgetCheckPage(studentId: widget.user.uid),
-      ),
-    );
-  }
+  Future<void> _openBudgetCheck() => _openRoute(AppRoutes.budgetCheck);
 
-  Future<void> _openReports() {
-    return Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (context) => ReportsPage(studentId: widget.user.uid),
-      ),
-    );
-  }
+  Future<void> _openReports() => _openRoute(AppRoutes.reports);
 
-  void _showComingSoon(String feature) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('$feature will be available soon.')));
-  }
+  Future<void> _openNotifications() => _openRoute(AppRoutes.notifications);
+
+  Future<void> _openProfile() =>
+      _openRoute(AppRoutes.profile, arguments: widget.profile);
 
   Future<void> _signOut() async {
     try {
@@ -250,7 +246,8 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
             actions: [
               IconButton(
-                onPressed: () => _showComingSoon('Notifications'),
+                tooltip: 'Notifications',
+                onPressed: _openNotifications,
                 icon: const Icon(Icons.notifications_none),
               ),
               PopupMenuButton<String>(
@@ -397,7 +394,7 @@ class _DashboardPageState extends State<DashboardPage> {
               } else if (index == 2) {
                 _openBudget();
               } else if (index == 3) {
-                _showComingSoon('Profile');
+                _openProfile();
               }
             },
             destinations: const [
