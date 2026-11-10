@@ -89,14 +89,50 @@ the `where()` filters of a query are not, so the `categoryId` filter lives in
 `CategoryService.isCategoryInUse()` rather than in the rules. The rules are
 covered by an automated emulator test in `test/firestore_rules/` (26 checks).
 
-## Development priority
+## Implementation status (2026-11-10)
 
-1. Phase 1 (done): shared models, Firestore services, role-based routing,
-   security rules, admin setup guide and category seeding.
-2. Phase 2: Profile (UCD003 to UCD005), Admin category CRUD (UCD011 to
-   UCD014), Notifications and budget alerts (UCD019), Scan Receipt OCR
-   (UCD007 and UCD021), and the Firestore-backed shopping list (UCD020 to
-   UCD023).
-3. Remaining backlog: quantity and note fields on the expense form, recent-item
-   suggestions (UCD006), expense filters (UCD008), and the weekly/monthly
-   selector plus category drill-down on the reports screen (UCD024).
+Phase 1 (shared foundation) and phase 2 (features) are complete. The project
+analyses cleanly, 14 Dart unit tests pass, 26 Firestore rules checks pass, the
+OCR parser self-check passes, and a debug APK builds.
+
+| Use case | Status |
+| --- | --- |
+| UCD001 Login | Done, now role aware |
+| UCD002 Create Account | Done |
+| UCD003 View Account | Done |
+| UCD004 Update Account | Done |
+| UCD005 Delete Account | Done, with Google re-authentication |
+| UCD006 Create Expense | Done, with quantity and note |
+| UCD007 Scan Receipt | Done, on-device OCR, no image upload |
+| UCD008 View Expense | Partial: list and details exist, filters are outstanding |
+| UCD009 Update Expense | Done |
+| UCD010 Delete Expense | Done |
+| UCD011 to UCD014 Categories | Done, admin only |
+| UCD015 to UCD018 Budget | Done |
+| UCD019 Receive Budget Alert | Done, on-device notification plus an in-app list |
+| UCD020 to UCD023 Shopping list | Done, stored in Firestore |
+| UCD024 View Reports | Partial: totals and category summary exist; the weekly/monthly selector and the category drill-down are outstanding |
+
+## Messages introduced that are not in SRS v1.2
+
+These were needed to make the approved flows usable and should be added to the
+SRS before submission.
+
+| Message | Use case | Reason |
+| --- | --- | --- |
+| `Current password is incorrect.` | UCD004 | Re-authentication is required before a password change, and the SRS gives no wording for a wrong current password. |
+| `Enter your current password.` | UCD004 | Validation for the re-authentication field. |
+| `The new passwords do not match.` | UCD004 | The change-password form confirms the new password. |
+| `Please choose the Google account you are deleting. Account not deleted.` | UCD005 | Google re-authentication can return a different account than the one being deleted. |
+| `Please select a category` | UCD007 | A receipt line whose keyword matched nothing has no category, and the SRS only says the field is left unselected. |
+| `Add at least one item before saving.` | UCD007 | The review list can be emptied by removing every extracted row. |
+| `N default categories added.` | UCD011 | Feedback for the first-time seeding, which the SRS does not describe. |
+
+## Remaining backlog
+
+1. UCD008: filter the expense list by date range and category.
+2. UCD024: weekly and monthly selector, choosing another week or month, and
+   tapping a category to list its expenses.
+3. UCD006: suggest recently purchased items while typing an item name.
+4. Optional: close the residual admin read access described above by keeping a
+   category usage counter outside the `expenses` collection.
