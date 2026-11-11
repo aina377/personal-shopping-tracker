@@ -60,8 +60,8 @@ class AppNotification {
   final NotificationType type;
   final NotificationStatus status;
 
-  /// The budget period the alert belongs to. Both fields are stored so each
-  /// alert level is raised only once per budget period (SRS UCD019 notes).
+  /// The budget period the alert belongs to. An alert is raised on every Save
+  /// that lands in Warning or Exceeded, so these fields only record context.
   final String budgetId;
   final DateTime? budgetPeriodStart;
   final DateTime? createdAt;

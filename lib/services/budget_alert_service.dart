@@ -9,9 +9,10 @@ import 'push_notification_service.dart';
 /// Raises the budget alert described by UCD019.
 ///
 /// Call [evaluate] after an expense or budget change. It recalculates the
-/// student's spending for the active budget period and, when the status has
-/// reached Warning or Exceeded for the first time in that period, stores a
-/// notification and shows it on the device. A Safe status never notifies.
+/// student's spending for the active budget period and, whenever the status is
+/// Warning or Exceeded, stores one notification and shows it on the device.
+/// A Safe status never notifies. There is no once-per-level check: every Save
+/// that lands in Warning or Exceeded raises one notification.
 class BudgetAlertService {
   BudgetAlertService({
     BudgetService? budgetService,
@@ -41,13 +42,6 @@ class BudgetAlertService {
     final type = NotificationType.fromSpendingStatus(status);
     if (type == null) return null;
 
-    final alreadySent = await _notificationService.hasAlertForPeriod(
-      studentId: studentId,
-      budgetId: budget.id,
-      type: type,
-    );
-    if (alreadySent) return null;
-
     await _notificationService.createAlert(
       studentId: studentId,
       type: type,
@@ -56,7 +50,7 @@ class BudgetAlertService {
     );
 
     await PushNotifications.instance.showBudgetAlert(
-      id: _alertId(budget.id, type),
+      id: _alertId(),
       title: AppNotification.titleFor(type),
       message: AppNotification.messageFor(type),
     );
@@ -76,9 +70,9 @@ class BudgetAlertService {
     );
   }
 
-  /// A stable 31-bit identifier so re-showing the same alert replaces it
-  /// instead of stacking duplicates in the notification tray.
-  static int _alertId(String budgetId, NotificationType type) {
-    return (budgetId.hashCode ^ (type.index + 1)) & 0x7fffffff;
+  /// A fresh 31-bit identifier per save, so every Save action shows its own
+  /// notification instead of replacing the previous one in the tray.
+  static int _alertId() {
+    return DateTime.now().millisecondsSinceEpoch & 0x7fffffff;
   }
 }

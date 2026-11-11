@@ -64,22 +64,6 @@ class NotificationService {
     await batch.commit();
   }
 
-  /// True when this alert level was already raised for this budget period, so
-  /// each level is sent only once per period (SRS UCD019 notes).
-  Future<bool> hasAlertForPeriod({
-    required String studentId,
-    required String budgetId,
-    required NotificationType type,
-  }) async {
-    final snapshot = await _notifications
-        .where('studentId', isEqualTo: studentId)
-        .where('budgetId', isEqualTo: budgetId)
-        .where('type', isEqualTo: type.storageValue)
-        .limit(1)
-        .get();
-    return snapshot.docs.isNotEmpty;
-  }
-
   /// Stores an alert with status "unread" (SDD 5.8.2.1).
   Future<String> createAlert({
     required String studentId,

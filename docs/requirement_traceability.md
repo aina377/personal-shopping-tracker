@@ -109,6 +109,13 @@ the app. Only the delivery mechanism differs.
 
 Affected: SDD 2.1, 2.2, 4.1 (`PushNotificationService`), SRS UCD019.
 
+**Alert frequency (UCD019).** There is no once-per-level-per-period check. Every
+Save of an expense (manual, edited or receipt) whose resulting spending is
+Warning or Exceeded raises exactly one notification per Save action, so a
+receipt with many lines still raises one. Safe never notifies, and Check
+Purchase Budget never notifies. The permission is requested at app start, not
+only when the Notifications page opens.
+
 ### 4.2 Receipt and profile images are not uploaded
 
 The SDD stores images in Firebase Cloud Storage. Cloud Storage requires the

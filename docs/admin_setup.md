@@ -155,8 +155,7 @@ flutter run
 
 **Notification permission (Android 13+)**
 
-The notification permission is requested from inside the app the first time a
-budget alert is prepared. If it is denied by mistake, reset it in the emulator:
+The notification permission is requested when the app starts. If it is denied by mistake, reset it in the emulator:
 **Settings → Apps → personal_shopping_tracker → Notifications**.
 
 **Receipt images for OCR**

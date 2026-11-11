@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -16,6 +18,7 @@ import 'notifications/notification_bootstrap.dart';
 import 'services/budget_service.dart';
 import 'services/expense_service.dart';
 import 'services/notification_service.dart';
+import 'services/push_notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +30,11 @@ Future<void> main() async {
   await configureNotifications();
 
   runApp(const PersonalShoppingTrackerApp());
+
+  // Ask for the Android 13+ notification permission as soon as the app starts,
+  // not only when the Notifications page is opened. Asked after runApp so an
+  // activity exists to host the system dialog; a denial is not an error.
+  unawaited(PushNotifications.instance.requestPermission());
 }
 
 const Color primaryGreen = Color(0xFF547A65);
