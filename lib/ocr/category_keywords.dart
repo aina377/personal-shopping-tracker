@@ -78,7 +78,8 @@ const Map<String, List<String>> categoryKeywords = <String, List<String>>{
     'skincare', 'serum', 'toner pad', 'razor', 'pencukur', 'shaving',
     'tisu', 'tissue', 'cotton bud', 'sanitary pad', 'tuala wanita',
     'pampers', 'diaper', 'hair gel', 'hair cream', 'nail clipper', 'barber',
-    'haircut', 'gunting rambut', 'salon',
+    'haircut', 'gunting rambut', 'salon', 'makeup', 'lipstick', 'foundation',
+    'setting spray', 'mascara', 'blush', 'cosmetic', 'kosmetik',
   ],
   'clothing': <String>[
     'baju', 'shirt', 't shirt', 'tshirt', 'kemeja', 'blouse', 'seluar',
