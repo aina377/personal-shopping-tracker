@@ -116,6 +116,17 @@ receipt with many lines still raises one. Safe never notifies, and Check
 Purchase Budget never notifies. The permission is requested at app start, not
 only when the Notifications page opens.
 
+**Receipt reconciliation (UCD007).** Discount, Voucher and shipping lines are
+no longer dropped or mistaken for items. Discount, Voucher and shipping
+discount are read as negative values; Voucher is kept as its own negative line,
+separate from Discount. A shipping fee and a shipping discount are summed, so
+they cancel. The review screen shows items total, adjustments, the calculated
+total, the Total Paid read from the receipt and the difference before saving.
+A difference is a warning only and does not block Save. Adjustment lines are
+never saved as expenses, so saved expenses still hold the item prices.
+Implemented in `lib/ocr/receipt_parser.dart`, `lib/ocr/ocr_service.dart` and
+`lib/ocr/receipt_scan_page.dart`.
+
 ### 4.2 Receipt and profile images are not uploaded
 
 The SDD stores images in Firebase Cloud Storage. Cloud Storage requires the

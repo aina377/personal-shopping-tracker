@@ -57,15 +57,49 @@ class ScannedItem {
 
 /// Everything extracted from one receipt image.
 class ReceiptScanResult {
-  const ReceiptScanResult({required this.items, required this.purchaseDate});
+  const ReceiptScanResult({
+    required this.items,
+    required this.purchaseDate,
+    this.adjustments = const <ReceiptAdjustment>[],
+    this.totalPaid,
+  });
 
   final List<ScannedItem> items;
+
+  /// Discount, voucher and shipping lines. Amounts are signed: reductions are
+  /// negative. They are shown for reconciliation and never saved as expenses.
+  final List<ReceiptAdjustment> adjustments;
+
+  /// The "Total Paid" printed on the receipt, or null when none was found.
+  final double? totalPaid;
+
+  /// Sum of every adjustment. A shipping fee (positive) and a shipping
+  /// discount (negative) cancel each other here.
+  double get adjustmentsTotal =>
+      adjustments.fold(0.0, (sum, adjustment) => sum + adjustment.amount);
 
   /// Null when the receipt date could not be detected; the caller then uses
   /// the current date and time (SRS UCD007 alternative 2.2).
   final DateTime? purchaseDate;
 
   bool get isEmpty => items.isEmpty;
+}
+
+enum ReceiptAdjustmentKind { discount, voucher, shippingFee, shippingDiscount }
+
+/// A non-item receipt line that changes what was paid. [amount] is signed:
+/// discounts, vouchers and shipping discounts are negative, a shipping fee is
+/// positive.
+class ReceiptAdjustment {
+  const ReceiptAdjustment({
+    required this.kind,
+    required this.label,
+    required this.amount,
+  });
+
+  final ReceiptAdjustmentKind kind;
+  final String label;
+  final double amount;
 }
 
 class OcrUnreadableException implements Exception {

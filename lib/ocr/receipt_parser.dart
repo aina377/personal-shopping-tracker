@@ -25,8 +25,36 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
   // line can still be paired with it.
   String? pendingName;
 
+  final adjustments = <ReceiptAdjustment>[];
+  double? totalPaid;
+  var totalRank = 0;
+
   for (final line in normalised) {
-    if (_isDateOrTimeLine(line) || _isNonItemLine(line)) {
+    if (_isDateOrTimeLine(line)) {
+      pendingName = null;
+      continue;
+    }
+
+    // Discount, voucher and shipping lines are read as signed adjustments
+    // instead of being thrown away or mistaken for purchased items.
+    final adjustment = _readAdjustment(line);
+    if (adjustment != null) {
+      adjustments.add(adjustment);
+      pendingName = null;
+      continue;
+    }
+
+    final total = _readTotal(line);
+    if (total != null) {
+      if (total.rank >= totalRank) {
+        totalRank = total.rank;
+        totalPaid = total.amount;
+      }
+      pendingName = null;
+      continue;
+    }
+
+    if (_isNonItemLine(line)) {
       pendingName = null;
       continue;
     }
@@ -64,7 +92,95 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
   return ReceiptScanResult(
     items: List<ScannedItem>.unmodifiable(items),
     purchaseDate: findPurchaseDate(lines),
+    adjustments: List<ReceiptAdjustment>.unmodifiable(adjustments),
+    totalPaid: totalPaid,
   );
+}
+
+/// Reads a Discount, Voucher, shipping fee or shipping discount line.
+///
+/// Discount, voucher and shipping discount lines are always negative, whatever
+/// sign the OCR printed. A shipping fee is positive, so a fee and an equal
+/// shipping discount cancel each other when the adjustments are summed.
+/// Returns null when the line is none of these or carries no amount.
+ReceiptAdjustment? _readAdjustment(String line) {
+  final lower = ' ${line.toLowerCase()} ';
+  bool has(List<String> words) =>
+      words.any((word) => _containsWholeWord(lower, word));
+
+  final isShipping = has(const [
+    'shipping',
+    'delivery',
+    'postage',
+    'penghantaran',
+  ]);
+  final isReduction = has(const [
+    'discount',
+    'diskaun',
+    'rebate',
+    'voucher',
+    'baucar',
+  ]);
+
+  ReceiptAdjustmentKind kind;
+  if (isShipping && isReduction) {
+    kind = ReceiptAdjustmentKind.shippingDiscount;
+  } else if (isShipping) {
+    kind = ReceiptAdjustmentKind.shippingFee;
+  } else if (has(const ['voucher', 'baucar'])) {
+    kind = ReceiptAdjustmentKind.voucher;
+  } else if (isReduction) {
+    kind = ReceiptAdjustmentKind.discount;
+  } else {
+    return null;
+  }
+
+  final match = _trailingAmount.firstMatch(line);
+  if (match == null) return null;
+  final value = parseAmount(match.group(1)!);
+  if (value == null || value <= 0 || value > _maxPlausiblePrice) return null;
+
+  final signed = kind == ReceiptAdjustmentKind.shippingFee ? value : -value;
+  return ReceiptAdjustment(
+    kind: kind,
+    label: _cleanItemName(line.substring(0, match.start)),
+    amount: signed,
+  );
+}
+
+/// Reads the receipt total. "Total Paid" outranks "Grand Total", which
+/// outranks a plain "Total"; a subtotal is never a total.
+({int rank, double amount})? _readTotal(String line) {
+  final lower = ' ${line.toLowerCase()} ';
+  bool has(List<String> words) =>
+      words.any((word) => _containsWholeWord(lower, word));
+
+  int rank;
+  if (has(const ['total paid', 'amount paid', 'jumlah bayaran'])) {
+    rank = 3;
+  } else if (has(const ['grand total', 'amount due', 'jumlah besar'])) {
+    rank = 2;
+  } else if (has(const ['total', 'jumlah']) &&
+      !has(const [
+        'sub',
+        'subtotal',
+        'item',
+        'items',
+        'qty',
+        'tax',
+        'sst',
+        'gst',
+      ])) {
+    rank = 1;
+  } else {
+    return null;
+  }
+
+  final match = _trailingAmount.firstMatch(line);
+  if (match == null) return null;
+  final value = parseAmount(match.group(1)!);
+  if (value == null || value <= 0 || value > _maxPlausiblePrice) return null;
+  return (rank: rank, amount: value);
 }
 
 /// UCD021: best guess of a single item from a price tag, product label or
@@ -281,8 +397,7 @@ bool _isWordCharacter(String character) {
   const nine = 0x39;
   const lowerA = 0x61;
   const lowerZ = 0x7A;
-  return (code >= zero && code <= nine) ||
-      (code >= lowerA && code <= lowerZ);
+  return (code >= zero && code <= nine) || (code >= lowerA && code <= lowerZ);
 }
 
 bool _isDateOrTimeLine(String line) {
@@ -311,8 +426,10 @@ String _cleanItemName(String raw) {
 
   // Trailing unit price markers such as "2 x 4.25" or "@ 4.25".
   name = name.replaceFirst(
-    RegExp(r'\s*\d+(?:[.,]\d+)?\s*[@x*]\s*\d+[.,]\d{2}\s*$',
-        caseSensitive: false),
+    RegExp(
+      r'\s*\d+(?:[.,]\d+)?\s*[@x*]\s*\d+[.,]\d{2}\s*$',
+      caseSensitive: false,
+    ),
     '',
   );
   name = name.replaceFirst(

@@ -64,6 +64,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   _ScanStage _stage = _ScanStage.chooseSource;
   String? _imagePath;
   DateTime? _detectedDate;
+  List<ReceiptAdjustment> _adjustments = const <ReceiptAdjustment>[];
+  double? _totalPaid;
   bool _isSaving = false;
 
   @override
@@ -113,6 +115,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         // A receipt without a readable date silently falls back to the current
         // date and time when it is saved (SRS UCD007 alternative 2.2).
         _detectedDate = result.purchaseDate;
+        _adjustments = result.adjustments;
+        _totalPaid = result.totalPaid;
         _stage = _ScanStage.review;
       });
     } on OcrPermissionDeniedException {
@@ -154,6 +158,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       _stage = _ScanStage.chooseSource;
       _imagePath = null;
       _detectedDate = null;
+      _adjustments = const <ReceiptAdjustment>[];
+      _totalPaid = null;
     });
   }
 
@@ -322,7 +328,11 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 20),
-          Icon(Icons.receipt_long_outlined, size: 72, color: Colors.red.shade300),
+          Icon(
+            Icons.receipt_long_outlined,
+            size: 72,
+            color: Colors.red.shade300,
+          ),
           const SizedBox(height: 18),
           const Text(
             _unreadableMessage,
@@ -432,23 +442,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                 ),
               ),
             const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Total',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-                Text(
-                  'RM ${_reviewedTotal.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    color: _primary,
-                  ),
-                ),
-              ],
-            ),
+            _buildReconciliation(),
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
@@ -505,6 +499,107 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Compares the reviewed items, adjusted by discounts, vouchers and shipping,
+  /// with the Total Paid printed on the receipt, and shows the difference
+  /// before anything is saved. A difference never blocks saving: OCR can miss a
+  /// line, and the student decides whether to correct the rows.
+  Widget _buildReconciliation() {
+    var discount = 0.0;
+    var shipping = 0.0;
+    final voucherLines = <ReceiptAdjustment>[];
+    for (final adjustment in _adjustments) {
+      switch (adjustment.kind) {
+        case ReceiptAdjustmentKind.discount:
+          discount += adjustment.amount;
+        case ReceiptAdjustmentKind.voucher:
+          voucherLines.add(adjustment);
+        case ReceiptAdjustmentKind.shippingFee:
+        case ReceiptAdjustmentKind.shippingDiscount:
+          // A fee and a shipping discount cancel each other.
+          shipping += adjustment.amount;
+      }
+    }
+
+    final items = _reviewedTotal;
+    final calculated =
+        items +
+        discount +
+        shipping +
+        voucherLines.fold(0.0, (sum, line) => sum + line.amount);
+    final totalPaid = _totalPaid;
+    final difference = totalPaid == null ? null : calculated - totalPaid;
+    final matches = difference != null && difference.abs() < 0.005;
+
+    Widget line(String label, double value, {bool bold = false, Color? color}) {
+      final style = TextStyle(
+        fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+        fontSize: bold ? 16 : 14,
+        color: color,
+      );
+      final sign = value < 0 ? '-' : '';
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(child: Text(label, style: style)),
+            Text('$sign RM ${value.abs().toStringAsFixed(2)}', style: style),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          line('Items total', items),
+          if (discount != 0) line('Discount', discount),
+          for (final voucher in voucherLines)
+            line(
+              voucher.label.isEmpty ? 'Voucher' : voucher.label,
+              voucher.amount,
+            ),
+          if (shipping.abs() >= 0.005)
+            line('Shipping (fee less discount)', shipping),
+          const Divider(height: 18),
+          line('Calculated total', calculated, bold: true, color: _primary),
+          if (totalPaid != null) line('Total Paid on receipt', totalPaid),
+          const SizedBox(height: 6),
+          if (difference == null)
+            const Text(
+              'Total Paid was not detected on the receipt, so the total '
+              'could not be compared.',
+              style: TextStyle(color: Colors.grey, fontSize: 13),
+            )
+          else if (matches)
+            Text(
+              'Matches the Total Paid on the receipt.',
+              style: TextStyle(color: Colors.green.shade700, fontSize: 13),
+            )
+          else
+            Text(
+              'Difference: ${difference < 0 ? '-' : '+'} RM '
+              '${difference.abs().toStringAsFixed(2)} '
+              '(calculated total minus Total Paid). Check the items above '
+              'before saving.',
+              style: TextStyle(
+                color: Colors.orange.shade800,
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
+            ),
+        ],
       ),
     );
   }
