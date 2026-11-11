@@ -697,6 +697,10 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
             decoration: _fieldDecoration(
               label: 'Category',
               icon: Icons.category_outlined,
+            ).copyWith(
+              helperText: row.categoryId == null
+                  ? 'Tiada padanan automatik. Sila pilih kategori.'
+                  : null,
             ),
             hint: const Text('Select a category'),
             items: _categories

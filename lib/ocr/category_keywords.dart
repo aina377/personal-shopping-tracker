@@ -78,8 +78,9 @@ const Map<String, List<String>> categoryKeywords = <String, List<String>>{
     'skincare', 'serum', 'toner pad', 'razor', 'pencukur', 'shaving',
     'tisu', 'tissue', 'cotton bud', 'sanitary pad', 'tuala wanita',
     'pampers', 'diaper', 'hair gel', 'hair cream', 'nail clipper', 'barber',
-    'haircut', 'gunting rambut', 'salon', 'makeup', 'lipstick', 'foundation',
-    'setting spray', 'mascara', 'blush', 'cosmetic', 'kosmetik',
+    'haircut', 'gunting rambut', 'salon', 'makeup', 'make up', 'lipstick',
+    'lip', 'foundation', 'setting spray', 'spray', 'mascara', 'blush',
+    'eyeliner', 'cosmetic', 'kosmetik',
   ],
   'clothing': <String>[
     'baju', 'shirt', 't shirt', 'tshirt', 'kemeja', 'blouse', 'seluar',
@@ -175,11 +176,16 @@ String? matchCategoryId(String itemName) {
   return bestCategoryId;
 }
 
+/// Longer keywords that must still match only as a whole word. `spray` is
+/// generic, so it must not match inside another word; the longer phrases
+/// `body spray` and `setting spray` still win over it.
+const Set<String> _wholeWordOnly = <String>{'spray'};
+
 bool _matches(String normalised, Set<String> tokens, String keyword) {
   if (keyword.contains(' ')) {
     return normalised.contains(keyword);
   }
-  if (keyword.length <= 4) {
+  if (keyword.length <= 4 || _wholeWordOnly.contains(keyword)) {
     // Short keywords must be a whole word: "bas" must not match "basikal".
     return tokens.contains(keyword);
   }
