@@ -31,126 +31,181 @@ Future<ShoppingItemDraft?> showShoppingItemEditor({
   String? initialName,
   double? initialPrice,
   String? scanNotice,
-}) async {
-  final nameController = TextEditingController(
-    text: existingItem?.itemName ?? initialName ?? '',
-  );
-  final price = existingItem?.price ?? initialPrice;
-  final priceController = TextEditingController(
-    text: price == null ? '' : price.toStringAsFixed(2),
-  );
-  final quantityController = TextEditingController(
-    text: '${existingItem?.quantity ?? 1}',
-  );
-  final formKey = GlobalKey<FormState>();
-
-  final draft = await showModalBottomSheet<ShoppingItemDraft>(
+}) {
+  return showModalBottomSheet<ShoppingItemDraft>(
     context: context,
     isScrollControlled: true,
-    builder: (context) => Padding(
+    builder: (context) => _ShoppingItemEditorSheet(
+      existingItem: existingItem,
+      initialName: initialName,
+      initialPrice: initialPrice,
+      scanNotice: scanNotice,
+    ),
+  );
+}
+
+/// The sheet owns its controllers so they are disposed together with the sheet,
+/// after its closing animation. Disposing them in the caller, as soon as the
+/// sheet returned, left the fields still mounted and crashed the screen with a
+/// framework assertion.
+class _ShoppingItemEditorSheet extends StatefulWidget {
+  const _ShoppingItemEditorSheet({
+    this.existingItem,
+    this.initialName,
+    this.initialPrice,
+    this.scanNotice,
+  });
+
+  final ShoppingListItem? existingItem;
+  final String? initialName;
+  final double? initialPrice;
+  final String? scanNotice;
+
+  @override
+  State<_ShoppingItemEditorSheet> createState() =>
+      _ShoppingItemEditorSheetState();
+}
+
+class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _priceController;
+  late final TextEditingController _quantityController;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existingItem;
+    final price = existing?.price ?? widget.initialPrice;
+    _nameController = TextEditingController(
+      text: existing?.itemName ?? widget.initialName ?? '',
+    );
+    _priceController = TextEditingController(
+      text: price == null ? '' : price.toStringAsFixed(2),
+    );
+    _quantityController = TextEditingController(
+      text: '${existing?.quantity ?? 1}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _priceController.dispose();
+    _quantityController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    Navigator.pop(
+      context,
+      ShoppingItemDraft(
+        itemName: _nameController.text.trim(),
+        price: double.parse(_priceController.text.trim()),
+        quantity: int.parse(_quantityController.text.trim()),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isNew = widget.existingItem == null;
+
+    return Padding(
       padding: EdgeInsets.fromLTRB(
         24,
         24,
         24,
         24 + MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: Form(
-        key: formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              existingItem == null ? 'Add potential purchase' : 'Update item',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'This is a planned purchase only. It will not record an actual expense.',
-              style: TextStyle(color: Colors.grey),
-            ),
-            if (scanNotice != null) ...[
-              const SizedBox(height: 12),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Text(
-                scanNotice,
-                style: TextStyle(
-                  color: Colors.orange.shade800,
-                  fontWeight: FontWeight.w600,
+                isNew ? 'Add potential purchase' : 'Update item',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-            ],
-            const SizedBox(height: 20),
-            TextFormField(
-              controller: nameController,
-              decoration: const InputDecoration(
-                labelText: 'Item name',
-                prefixIcon: Icon(Icons.shopping_bag_outlined),
-                border: OutlineInputBorder(),
+              const SizedBox(height: 8),
+              const Text(
+                'This is a planned purchase only. It will not record an actual expense.',
+                style: TextStyle(color: Colors.grey),
               ),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? ShoppingMessages.itemNameRequired
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: priceController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: const InputDecoration(
-                labelText: 'Price per item (RM)',
-                prefixIcon: Icon(Icons.payments_outlined),
-                prefixText: 'RM ',
-                border: OutlineInputBorder(),
-              ),
-              validator: (value) {
-                final price = double.tryParse(value?.trim() ?? '');
-                return price == null || !price.isFinite || price <= 0
-                    ? ShoppingMessages.priceRequired
-                    : null;
-              },
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: quantityController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Quantity',
-                prefixIcon: Icon(Icons.numbers_outlined),
-                border: OutlineInputBorder(),
-              ),
-              validator: (value) {
-                final quantity = int.tryParse(value?.trim() ?? '');
-                return quantity == null || quantity <= 0
-                    ? ShoppingMessages.quantityRequired
-                    : null;
-              },
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                Navigator.pop(
-                  context,
-                  ShoppingItemDraft(
-                    itemName: nameController.text.trim(),
-                    price: double.parse(priceController.text.trim()),
-                    quantity: int.parse(quantityController.text.trim()),
+              if (widget.scanNotice != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  widget.scanNotice!,
+                  style: TextStyle(
+                    color: Colors.orange.shade800,
+                    fontWeight: FontWeight.w600,
                   ),
-                );
-              },
-              icon: const Icon(Icons.save_outlined),
-              label: Text(existingItem == null ? 'Add to list' : 'Save changes'),
-            ),
-          ],
+                ),
+              ],
+              const SizedBox(height: 20),
+              TextFormField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Item name',
+                  prefixIcon: Icon(Icons.shopping_bag_outlined),
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? ShoppingMessages.itemNameRequired
+                    : null,
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _priceController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Price per item (RM)',
+                  prefixIcon: Icon(Icons.payments_outlined),
+                  prefixText: 'RM ',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  final price = double.tryParse(value?.trim() ?? '');
+                  return price == null || !price.isFinite || price <= 0
+                      ? ShoppingMessages.priceRequired
+                      : null;
+                },
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _quantityController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Quantity',
+                  prefixIcon: Icon(Icons.numbers_outlined),
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  final quantity = int.tryParse(value?.trim() ?? '');
+                  return quantity == null || quantity <= 0
+                      ? ShoppingMessages.quantityRequired
+                      : null;
+                },
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: _submit,
+                icon: const Icon(Icons.save_outlined),
+                label: Text(isNew ? 'Add to list' : 'Save changes'),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
-
-  nameController.dispose();
-  priceController.dispose();
-  quantityController.dispose();
-
-  return draft;
+    );
+  }
 }
