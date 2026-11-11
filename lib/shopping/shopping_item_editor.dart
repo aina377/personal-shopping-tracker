@@ -23,12 +23,14 @@ class ShoppingItemDraft {
 ///
 /// Returns null when the student cancels, which must save nothing.
 /// [existingItem] switches the sheet to update mode. [initialName] and
-/// [initialPrice] pre-fill the form after an optional image scan.
+/// [initialPrice] pre-fill the form after an optional image scan, and
+/// [scanNotice] tells the student what to check before "Add to list".
 Future<ShoppingItemDraft?> showShoppingItemEditor({
   required BuildContext context,
   ShoppingListItem? existingItem,
   String? initialName,
   double? initialPrice,
+  String? scanNotice,
 }) async {
   final nameController = TextEditingController(
     text: existingItem?.itemName ?? initialName ?? '',
@@ -67,6 +69,16 @@ Future<ShoppingItemDraft?> showShoppingItemEditor({
               'This is a planned purchase only. It will not record an actual expense.',
               style: TextStyle(color: Colors.grey),
             ),
+            if (scanNotice != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                scanNotice,
+                style: TextStyle(
+                  color: Colors.orange.shade800,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             TextFormField(
               controller: nameController,

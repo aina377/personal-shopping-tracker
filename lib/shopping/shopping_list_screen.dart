@@ -281,10 +281,35 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     }
     if (!mounted) return;
 
+    // More than one item was found: the student chooses one. They are never
+    // added together automatically.
+    if (scanned != null && scanned.alternatives.length >= 2) {
+      final chosen = await showDialog<ScannedItem>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Several items found. Choose one.'),
+          children: [
+            for (final option in scanned!.alternatives)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, option),
+                child: Text(
+                  '${option.itemName} - RM ${option.price?.toStringAsFixed(2)}',
+                ),
+              ),
+          ],
+        ),
+      );
+      if (chosen == null || !mounted) return;
+      scanned = chosen;
+    }
+
     final draft = await showShoppingItemEditor(
       context: context,
       initialName: scanned?.itemName,
       initialPrice: scanned?.price,
+      scanNotice: scanned == null
+          ? null
+          : _scanNotice(scanned.itemName, scanned.price),
     );
     if (draft == null) return;
 
@@ -294,6 +319,16 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
           ? ShoppingItemInputMethod.manual
           : ShoppingItemInputMethod.image,
     );
+  }
+
+  String? _scanNotice(String name, double? price) {
+    if (name.isEmpty && price == null) {
+      return 'Name and price could not be detected. Please enter them.';
+    }
+    if (name.isEmpty) {
+      return 'Item name could not be detected. Please enter it.';
+    }
+    return 'Check the name, price and quantity before adding to the list.';
   }
 
   @override

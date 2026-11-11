@@ -185,20 +185,190 @@ ReceiptAdjustment? _readAdjustment(String line) {
 
 /// UCD021: best guess of a single item from a price tag, product label or
 /// checkout screenshot. [ScannedItem.price] is null when no amount was found.
+///
+/// Address, phone and postcode lines are ignored. The price is the amount
+/// actually payable (a Total line) when there is one, otherwise the single price
+/// on the tag or label; "Original price", subtotals, discounts, vouchers and
+/// shipping are never taken as the price. On a checkout summary the name is left
+/// empty rather than guessed, so the student types it. When several items are
+/// listed, they are returned in [ScannedItem.alternatives] for the student to
+/// choose from; they are never added together.
 ScannedItem parseSingleItemFromLines(List<String> lines) {
   final normalised = lines
       .map(_normaliseLine)
-      .where((line) => line.isNotEmpty)
+      .where((line) => line.isNotEmpty && !_isAddressLine(line))
       .toList(growable: false);
 
-  final price = _bestSingleItemPrice(normalised);
-  final name = _bestSingleItemName(normalised);
+  final isSummary = _isCheckoutSummary(normalised);
+  final total = _checkoutTotal(normalised);
+  final price = total ?? _bestSingleItemPrice(normalised);
+  final name = isSummary ? '' : _bestSingleItemName(normalised);
+
+  final candidates = isSummary ? const <ScannedItem>[] : _itemCandidates(normalised);
 
   return ScannedItem(
     itemName: name,
     price: price,
     suggestedCategoryId: name.isEmpty ? null : matchCategoryId(name),
+    alternatives: candidates.length >= 2 ? candidates : const <ScannedItem>[],
   );
+}
+
+const List<String> _addressWords = <String>[
+  'jalan', 'jln', 'taman', 'tmn', 'lorong', 'lrg', 'kampung', 'kpg',
+  'persiaran', 'bandar', 'malaysia', 'melaka', 'malacca', 'selangor',
+  'johor', 'perak', 'kedah', 'pahang', 'penang', 'pulau pinang', 'sabah',
+  'sarawak', 'kelantan', 'terengganu', 'perlis', 'negeri sembilan',
+  'kuala lumpur', 'putrajaya', 'labuan',
+];
+
+final RegExp _postcode = RegExp(r'(?<!\d)\d{5}(?!\d)');
+final RegExp _phoneNumber = RegExp(
+  r'\(?\+?60\)?[\s-]?\d{1,2}[\d\s*-]{5,}|(?<!\d)0\d{1,2}[\s-]?\d{3,4}[\s-]?\d{4}(?!\d)|\d{2}\*{3,}\d{2}',
+);
+
+/// A delivery address, recipient or phone line on a checkout screen.
+bool _isAddressLine(String line) {
+  final lower = ' ${line.toLowerCase()} ';
+  if (_postcode.hasMatch(line) || _phoneNumber.hasMatch(line)) return true;
+  return _addressWords.any((word) => _containsWholeWord(lower, word));
+}
+
+/// Words that mark a checkout or order screen rather than a product line.
+const List<String> _summaryNoiseWords = <String>[
+  'order summary', 'select', 'collection point', 'congrats', 'saving',
+  'activate', 'expires', 'free shipping', 'included', 'original price',
+  'product', 'payment method', 'shipping', 'tiktok shop', 'items', 'pay',
+  'applicable', 'subtotal', 'sub total', 'fee', 'voucher', 'vouchers',
+  'discount', 'deliver', 'delivery',
+];
+
+/// Phrases that must never be read as the final price.
+const List<String> _notFinalPriceWords = <String>[
+  'original price', 'subtotal', 'sub total', 'product discount', 'voucher',
+  'vouchers', 'discount', 'diskaun', 'shipping', 'delivery', 'fee',
+  'payment method', 'saving', 'saved', 'save',
+];
+
+final RegExp _negativeAmount = RegExp(
+  r'[-−–]\s*(?:rm|myr)?\s*\d',
+  caseSensitive: false,
+);
+
+bool _isNoiseLine(String line) {
+  final lower = ' ${line.toLowerCase()} ';
+  return _summaryNoiseWords.any((word) => _containsWholeWord(lower, word));
+}
+
+bool _isNotFinalPriceLine(String line) {
+  final lower = ' ${line.toLowerCase()} ';
+  return _negativeAmount.hasMatch(line) ||
+      _notFinalPriceWords.any((word) => _containsWholeWord(lower, word));
+}
+
+/// True for an order or checkout screen, where item lines are not reliable.
+bool _isCheckoutSummary(List<String> lines) {
+  for (final line in lines) {
+    final lower = ' ${line.toLowerCase()} ';
+    for (final marker in const [
+      'order summary',
+      'subtotal',
+      'sub total',
+      'original price',
+      'payment method',
+    ]) {
+      if (_containsWholeWord(lower, marker)) return true;
+    }
+  }
+  return false;
+}
+
+/// The amount payable: "Total Paid" or "Amount to pay" first, then a plain
+/// "Total" or "Total (n items)". Subtotals and discount lines never count. The
+/// amount may sit on the line after its label.
+double? _checkoutTotal(List<String> lines) {
+  double? best;
+  var bestRank = 0;
+
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    final lower = ' ${line.toLowerCase()} ';
+    bool has(List<String> words) =>
+        words.any((word) => _containsWholeWord(lower, word));
+
+    int rank;
+    if (has(const [
+      'total paid',
+      'amount to pay',
+      'amount due',
+      'jumlah bayaran',
+    ])) {
+      rank = 3;
+    } else if (has(const ['total', 'jumlah']) &&
+        !has(const [
+          'sub',
+          'subtotal',
+          'discount',
+          'saving',
+          'saved',
+          'shipping',
+          'tax',
+        ])) {
+      rank = 2;
+    } else {
+      continue;
+    }
+    if (rank <= bestRank) continue;
+    if (_negativeAmount.hasMatch(line)) continue;
+
+    var matches = _anyAmount.allMatches(line).toList();
+    if (matches.isEmpty && index + 1 < lines.length) {
+      final next = lines[index + 1];
+      if (!_negativeAmount.hasMatch(next) && !_letter.hasMatch(next.replaceAll(RegExp(r'rm|myr', caseSensitive: false), ''))) {
+        matches = _anyAmount.allMatches(next).toList();
+      }
+    }
+    if (matches.isEmpty) continue;
+
+    final value = parseAmount(matches.last.group(2)!);
+    if (value == null || value <= 0 || value > _maxPlausiblePrice) continue;
+    best = value;
+    bestRank = rank;
+  }
+
+  return best;
+}
+
+/// Lines that carry both a product name and an amount, for the choice list.
+List<ScannedItem> _itemCandidates(List<String> lines) {
+  final seen = <String>{};
+  final result = <ScannedItem>[];
+
+  for (final line in lines) {
+    if (_isDateOrTimeLine(line) ||
+        _isNonItemLine(line) ||
+        _isNoiseLine(line) ||
+        _isNotFinalPriceLine(line)) {
+      continue;
+    }
+    final match = _trailingAmount.firstMatch(line);
+    if (match == null) continue;
+    final price = parseAmount(match.group(1)!);
+    if (price == null || price <= 0 || price > _maxPlausiblePrice) continue;
+    final name = _cleanItemName(line.substring(0, match.start));
+    if (!_isPlausibleName(name)) continue;
+    if (!seen.add('${name.toLowerCase()}|$price')) continue;
+
+    result.add(
+      ScannedItem(
+        itemName: name,
+        price: price,
+        suggestedCategoryId: matchCategoryId(name),
+      ),
+    );
+  }
+
+  return result;
 }
 
 /// Reads the first usable date out of [lines]. Supports `dd/mm/yyyy`,
@@ -483,6 +653,10 @@ double? _bestSingleItemPrice(List<String> lines) {
   var bestScore = -1;
 
   for (final line in lines) {
+    // "Original price", subtotals, discounts, vouchers, shipping and negative
+    // amounts are never the price to pay.
+    if (_isNotFinalPriceLine(line)) continue;
+
     final lower = ' ${line.toLowerCase()} ';
     final mentionsTotal =
         _containsWholeWord(lower, 'total') ||
@@ -514,7 +688,9 @@ String _bestSingleItemName(List<String> lines) {
 
   for (final line in lines) {
     if (inspected >= 6) break;
-    if (_isDateOrTimeLine(line) || _isNonItemLine(line)) continue;
+    if (_isDateOrTimeLine(line) || _isNonItemLine(line) || _isNoiseLine(line)) {
+      continue;
+    }
 
     final withoutAmount = _anyAmount.hasMatch(line)
         ? _cleanItemName(line.replaceAll(_anyAmount, ' '))

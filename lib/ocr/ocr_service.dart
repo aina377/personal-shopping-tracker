@@ -31,9 +31,14 @@ class ScannedItem {
     required this.itemName,
     required this.price,
     this.suggestedCategoryId,
+    this.alternatives = const <ScannedItem>[],
   });
 
   final String itemName;
+
+  /// Set when the image listed several items. The student picks one; they are
+  /// never added together automatically.
+  final List<ScannedItem> alternatives;
 
   /// Null when the price could not be detected.
   final double? price;
@@ -51,6 +56,7 @@ class ScannedItem {
       itemName: itemName ?? this.itemName,
       price: price ?? this.price,
       suggestedCategoryId: suggestedCategoryId ?? this.suggestedCategoryId,
+      alternatives: alternatives,
     );
   }
 }
