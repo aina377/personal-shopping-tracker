@@ -41,9 +41,13 @@ class AuthService {
         username: username,
         requireEmailVerification: true,
       );
-    } on UsernameTakenException {
-      // Someone claimed it between the check and now: undo the account.
-      await credential.user?.delete();
+    } catch (_) {
+      // The profile (or the username) could not be saved. Undo the account, so
+      // the student can try again instead of meeting "email already in use"
+      // with an account that has no profile.
+      try {
+        await credential.user?.delete();
+      } catch (_) {}
       rethrow;
     }
 
@@ -238,6 +242,19 @@ class AuthService {
     }
 
     if (error is UsernameTakenException) return kUsernameTakenMessage;
+
+    // Firestore errors (reading or writing usernames and profiles).
+    if (error is FirebaseException) {
+      switch (error.code) {
+        case 'permission-denied':
+          return 'The database refused the request. The Firestore security '
+              'rules may not be published yet (see docs/admin_setup.md), or '
+              'your account is not allowed to do this.';
+        case 'unavailable':
+        case 'deadline-exceeded':
+          return 'Network error. Please check your internet connection.';
+      }
+    }
 
     if (error is GoogleSignInException) {
       return 'Google Sign-In failed. Please check your Google Play services and try again.';
