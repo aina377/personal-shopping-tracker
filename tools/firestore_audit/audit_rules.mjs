@@ -35,6 +35,7 @@ const has = (data, key) => data[key] !== undefined && data[key] !== null;
  *   expenses: {id: string, data: object}[],
  *   budgets: {id: string, data: object}[],
  *   notifications: {id: string, data: object}[],
+ *   receipts: {id: string, data: object}[],
  *   shoppingLists: {id: string, data: object, items?: {id: string, data: object}[]}[],
  * }} data
  */
@@ -49,6 +50,10 @@ export function analyse(data) {
   const usernameDocs = new Map(data.usernames.map((u) => [u.id, u.data]));
   const categoriesById = new Map(data.categories.map((c) => [c.id, c.data]));
   const budgetIds = new Set(data.budgets.map((b) => b.id));
+  const receiptsById = new Map((data.receipts ?? []).map((r) => [r.id, r.data]));
+  const usedReceiptIds = new Set(
+    data.expenses.map((e) => e.data.receiptId).filter((id) => isText(id)),
+  );
   const categoryIdByName = new Map();
   for (const category of data.categories) {
     const name = String(category.data.categoryName ?? '').trim().toLowerCase();
@@ -222,6 +227,16 @@ export function analyse(data) {
     if (expense.source !== undefined && !SOURCES.includes(expense.source)) {
       report(where, `source "${expense.source}" is neither manual nor receipt`);
     }
+    if (isText(expense.receiptId) && !receiptsById.has(expense.receiptId)) {
+      // The photo is gone (deleted by hand or never stored). Pointing at
+      // nothing only makes the app look for it, so the link is cleared.
+      patch.receiptId = null;
+      notes.push(`receiptId ${expense.receiptId} has no receipts document; clear it`);
+    }
+    if (expense.receiptId === undefined) {
+      patch.receiptId = null;
+      notes.push('receiptId is missing; set to null (no photo)');
+    }
     if (typeof expense.hasTime !== 'boolean') {
       patch.hasTime = true;
       notes.push('hasTime is missing; set to true (older expenses had a time)');
@@ -232,7 +247,21 @@ export function analyse(data) {
     }
   }
 
-  // ---- budgets -----------------------------------------------------------
+  // ---- receipts ----------------------------------------------------------
+  for (const { id, data: receipt } of data.receipts ?? []) {
+    const where = `receipts/${id}`;
+    if (!isText(receipt.studentId)) {
+      report(where, 'has no studentId, so no one can read it');
+    } else if (!usersById.has(receipt.studentId)) {
+      report(where, `belongs to ${receipt.studentId}, who has no users document`);
+    }
+    if (!isText(receipt.imageBase64)) report(where, 'has no photo');
+    if (!usedReceiptIds.has(id)) {
+      report(where, 'no expense points at this photo (it can be deleted)');
+    }
+  }
+
+  // ---- budgets -----------------------------------------------------------------
   for (const { id, data: budget } of data.budgets) {
     const where = `budgets/${id}`;
     if (!isText(budget.studentId)) {

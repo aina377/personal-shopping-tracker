@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
+import '../auth/auth_service.dart';
 import '../services/profile_service.dart';
 import '../utils/username.dart';
 
@@ -52,6 +53,19 @@ Future<bool> showEditUsernameSheet(
   return result ?? false;
 }
 
+/// Lets a Google account choose a password, so it can also log in with its
+/// username or email and that password.
+///
+/// Returns true when the password was set. Cancelling returns false.
+Future<bool> showSetPasswordSheet(BuildContext context) async {
+  final result = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) => const _SetPasswordSheet(),
+  );
+  return result ?? false;
+}
+
 /// UCD004. Changes the password after re-authenticating with the current one.
 ///
 /// Returns true when the password was changed. Cancelling returns false and
@@ -78,6 +92,12 @@ String updateErrorMessage(Object error) {
         return kPasswordTooShortMessage;
       case 'requires-recent-login':
         return 'Please sign in again before changing your password.';
+      case 'provider-already-linked':
+        return 'This account already has a password.';
+      case 'credential-already-in-use':
+      case 'email-already-in-use':
+        return 'A password login for this email address already exists on '
+            'another account.';
       case 'too-many-requests':
         return 'Too many attempts. Please wait a moment and try again.';
     }
@@ -263,6 +283,128 @@ class _EditUsernameSheetState extends State<_EditUsernameSheet> {
         _SheetActions(
           saving: _saving,
           saveLabel: 'Save username',
+          savingLabel: 'Saving...',
+          onSave: _save,
+        ),
+      ],
+    );
+  }
+}
+
+class _SetPasswordSheet extends StatefulWidget {
+  const _SetPasswordSheet();
+
+  @override
+  State<_SetPasswordSheet> createState() => _SetPasswordSheetState();
+}
+
+class _SetPasswordSheetState extends State<_SetPasswordSheet> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _confirmController = TextEditingController();
+  bool _saving = false;
+  bool _obscure = true;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _saving = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final done = await AuthService().setPasswordForGoogleAccount(
+        _passwordController.text,
+      );
+      if (!mounted) return;
+      if (!done) {
+        // The Google confirmation was dismissed: nothing was changed.
+        setState(() => _saving = false);
+        return;
+      }
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorMessage = updateErrorMessage(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SheetLayout(
+      title: 'Set a password',
+      subtitle:
+          'You signed in with Google. Choose a password to also log in with '
+          'your username or email address. Continue with Google keeps '
+          'working.',
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _passwordController,
+                enabled: !_saving,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: 'New password',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    tooltip: _obscure ? 'Show passwords' : 'Hide passwords',
+                  ),
+                ),
+                validator: (value) {
+                  if ((value ?? '').length < kMinimumPasswordLength) {
+                    return kPasswordTooShortMessage;
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _confirmController,
+                enabled: !_saving,
+                obscureText: _obscure,
+                decoration: const InputDecoration(
+                  labelText: 'Confirm password',
+                  prefixIcon: Icon(Icons.lock_reset_outlined),
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  if (value != _passwordController.text) {
+                    return 'The passwords do not match.';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+        if (_errorMessage != null) _SheetError(message: _errorMessage!),
+        const SizedBox(height: 24),
+        _SheetActions(
+          saving: _saving,
+          saveLabel: 'Set password',
           savingLabel: 'Saving...',
           onSave: _save,
         ),

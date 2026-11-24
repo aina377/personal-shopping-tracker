@@ -90,6 +90,21 @@ service cloud.firestore {
                   || (isAdmin() && request.query.limit <= 1);
     }
 
+    // ---- Scanned receipt photos -----------------------------------------
+    // The photo of a scanned receipt, shared by the expenses created from it.
+    // Cloud Storage is not enabled, so the photo is a compressed base64 JPEG
+    // inside the document. The app keeps it at or under 600 KB before base64
+    // (about 820,000 characters); the cap below stays under Firestore's 1 MiB
+    // document limit. A photo is never edited, only created and deleted.
+    match /receipts/{receiptId} {
+      allow get, list, delete: if ownsExisting();
+      allow create: if ownsIncoming()
+                    && request.resource.data.keys()
+                         .hasOnly(['studentId', 'imageBase64', 'createdAt'])
+                    && request.resource.data.imageBase64 is string
+                    && request.resource.data.imageBase64.size() <= 850000;
+    }
+
     // ---- Budgets --------------------------------------------------------
     match /budgets/{budgetId} {
       allow read, delete: if ownsExisting();

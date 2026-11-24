@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/app_category.dart';
 import '../models/expense.dart';
+import 'receipt_service.dart';
 
 /// Canonical expense access uses Firebase Auth UID stored as `studentId`.
 ///
@@ -14,6 +15,10 @@ class ExpenseService {
     : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
+
+  late final ReceiptService _receiptService = ReceiptService(
+    firestore: _firestore,
+  );
 
   CollectionReference<Map<String, dynamic>> get _expenses =>
       _firestore.collection('expenses');
@@ -63,6 +68,7 @@ class ExpenseService {
         source: source,
         dateTime: dateTime ?? DateTime.now(),
         hasTime: hasTime,
+        receiptId: null,
       ),
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -70,10 +76,12 @@ class ExpenseService {
   }
 
   /// UCD007. Each reviewed receipt line is stored as its own expense with the
-  /// source "receipt"; the receipt image itself is not uploaded.
+  /// source "receipt". [receiptId] points at the stored photo of the receipt
+  /// (see `ReceiptService`), shared by every line.
   Future<List<String>> createExpensesFromReceipt({
     required String studentId,
     required List<ReceiptExpenseDraft> drafts,
+    String? receiptId,
   }) async {
     if (drafts.isEmpty) return const <String>[];
 
@@ -96,6 +104,7 @@ class ExpenseService {
           // Without a detected or chosen date the current date and time are
           // used, so the time is then known.
           hasTime: draft.dateTime == null ? true : draft.hasTime,
+          receiptId: receiptId,
         ),
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -128,16 +137,36 @@ class ExpenseService {
         source: existingExpense.source,
         dateTime: dateTime ?? existingExpense.dateTime,
         hasTime: hasTime ?? existingExpense.hasTime,
+        receiptId: existingExpense.receiptId,
       ),
     );
   }
 
-  Future<void> deleteExpense(String expenseId) {
-    return _expenses.doc(expenseId).delete();
+  /// Deletes an expense. When it was the last expense scanned from its
+  /// receipt, the stored receipt photo is deleted too, so no photo is left
+  /// behind that nothing points at.
+  Future<void> deleteExpense(Expense expense) async {
+    await _expenses.doc(expense.id).delete();
+
+    final receiptId = expense.receiptId;
+    if (receiptId == null || receiptId.isEmpty) return;
+
+    try {
+      final others = await _expenses
+          .where('studentId', isEqualTo: expense.studentId)
+          .where('receiptId', isEqualTo: receiptId)
+          .limit(1)
+          .get();
+      if (others.docs.isEmpty) await _receiptService.deleteReceipt(receiptId);
+    } catch (_) {
+      // The expense is already deleted. A photo that could not be removed now
+      // is harmless and is reported by the data audit tool.
+    }
   }
 
   /// Used when a student deletes their account (UCD005).
   Future<void> deleteExpensesForStudent(String studentId) async {
+    await _receiptService.deleteReceiptsForStudent(studentId);
     final snapshot = await _expenses
         .where('studentId', isEqualTo: studentId)
         .get();
@@ -160,6 +189,7 @@ class ExpenseService {
     required ExpenseSource source,
     required DateTime dateTime,
     required bool hasTime,
+    required String? receiptId,
   }) {
     // Without a time only the day is meaningful, so it is stored at local
     // midnight. That keeps budgets, filters and reports (which compare days)
@@ -181,8 +211,10 @@ class ExpenseService {
       'dateTime': Timestamp.fromDate(storedDateTime),
       'hasTime': hasTime,
       'source': source.storageValue,
-      // Receipt images are read by OCR but never uploaded in this build.
+      // The photo lives in `receipts/{receiptId}`; Cloud Storage is not
+      // enabled, so there is never a storage URL.
       'receiptImageUrl': null,
+      'receiptId': receiptId,
       'updatedAt': FieldValue.serverTimestamp(),
     };
   }

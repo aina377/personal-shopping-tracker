@@ -149,6 +149,66 @@ class AuthService {
     }
   }
 
+  /// Gives a Google account a password, so it can also log in with its
+  /// username (or email) and that password.
+  ///
+  /// The email-and-password login is linked to the same account, so nothing is
+  /// duplicated: the expenses, budgets and profile stay as they are. Firebase
+  /// asks for a recent sign-in first; in that case the student is asked to
+  /// confirm with Google, then the password is set.
+  ///
+  /// Returns false when the student dismissed the Google confirmation.
+  Future<bool> setPasswordForGoogleAccount(String password) async {
+    final user = _firebaseAuth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null || email.isEmpty) {
+      throw StateError('You are not signed in.');
+    }
+
+    final credential = EmailAuthProvider.credential(
+      email: email,
+      password: password,
+    );
+
+    try {
+      await user.linkWithCredential(credential);
+    } on FirebaseAuthException catch (error) {
+      if (error.code != 'requires-recent-login') rethrow;
+      final google = await _freshGoogleCredential();
+      if (google == null) return false;
+      await user.reauthenticateWithCredential(google);
+      await user.linkWithCredential(credential);
+    }
+
+    // Refreshes the list of sign-in methods the account screen reads.
+    await user.reload();
+    return true;
+  }
+
+  /// A fresh Google credential, or null when the student dismissed the account
+  /// chooser.
+  Future<AuthCredential?> _freshGoogleCredential() async {
+    await _ensureGoogleSignInInitialized();
+
+    if (!_googleSignIn.supportsAuthenticate()) {
+      throw UnsupportedError(
+        'Google Sign-In is only available on supported mobile platforms.',
+      );
+    }
+
+    try {
+      final GoogleSignInAccount googleUser = await _googleSignIn.authenticate();
+      final String? idToken = googleUser.authentication.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw StateError('Google Sign-In did not return an ID token.');
+      }
+      return GoogleAuthProvider.credential(idToken: idToken);
+    } on GoogleSignInException catch (error) {
+      if (error.code == GoogleSignInExceptionCode.canceled) return null;
+      rethrow;
+    }
+  }
+
   Future<UserCredential?> signInWithGoogle() async {
     await _ensureGoogleSignInInitialized();
 

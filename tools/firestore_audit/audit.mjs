@@ -58,6 +58,7 @@ const snapshot = {
   expenses: await readAll('expenses'),
   budgets: await readAll('budgets'),
   notifications: await readAll('notifications'),
+  receipts: await readAll('receipts'),
   shoppingLists,
 };
 

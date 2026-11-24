@@ -210,7 +210,7 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
     if (shouldDelete != true || !mounted) return;
 
     try {
-      await _expenseService.deleteExpense(expense.id);
+      await _expenseService.deleteExpense(expense);
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,

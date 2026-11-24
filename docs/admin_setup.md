@@ -76,6 +76,7 @@ firebase deploy --only firestore:rules --project personal-shopping-tracke-9b3a0
 | `users/{uid}` and `users/{uid}/settings` | own document only, cannot change own `role` | own document only |
 | `usernames/{name}` | read one by name (needed to log in by username), cannot list; create or delete only their own | same as a student |
 | `expenses`, `budgets`, `notifications` | own documents only (`studentId`) | no access |
+| `receipts` (scanned receipt photos) | own photos only; create (size capped) and delete, no edit | no access |
 | `shoppingLists/{uid}` and its `items` | own list only | no access |
 | `categories` | read only | create, update, delete |
 

@@ -60,6 +60,19 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  Future<void> _setPassword() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final updated = await showSetPasswordSheet(context);
+
+    if (!updated) return;
+    // Rebuild so the account now shows "Change password" and the sign-in
+    // methods include email and password.
+    setState(() {});
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Password set. You can now log in with it.')),
+    );
+  }
+
   Future<void> _changePassword() async {
     final messenger = ScaffoldMessenger.of(context);
     final updated = await showChangePasswordSheet(context);
@@ -146,14 +159,21 @@ class _ProfilePageState extends State<ProfilePage> {
                   icon: const Icon(Icons.lock_reset_outlined),
                   label: const Text('Change password'),
                 )
-              else
+              else ...[
+                OutlinedButton.icon(
+                  onPressed: _setPassword,
+                  icon: const Icon(Icons.password_outlined),
+                  label: const Text('Set a password'),
+                ),
+                const SizedBox(height: 10),
                 const _InfoPanel(
                   icon: Icons.g_mobiledata,
                   message:
                       'You sign in with Google, so this account has no '
-                      'password to change. Manage it in your Google account '
-                      'settings.',
+                      'password yet. Set one to also log in with your '
+                      'username or email address.',
                 ),
+              ],
               const SizedBox(height: 24),
               if (profile.isAdmin)
                 const _InfoPanel(

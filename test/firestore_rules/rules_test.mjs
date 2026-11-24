@@ -55,6 +55,10 @@ await testEnv.withSecurityRulesDisabled(async (context) => {
     quantity: 1,
   });
   await setDoc(doc(db, 'budgets', 'budget-1'), { studentId: STUDENT, amount: 300 });
+  await setDoc(doc(db, 'receipts', 'receipt-1'), {
+    studentId: STUDENT,
+    imageBase64: 'AAAA',
+  });
   await setDoc(doc(db, 'shoppingLists', STUDENT), { studentId: STUDENT });
   await setDoc(doc(db, 'shoppingLists', STUDENT, 'items', 'item-1'), {
     listId: STUDENT,
@@ -414,6 +418,103 @@ await check(
         email: 'fresh@test',
       });
     }),
+);
+
+// ---- Scanned receipt photos --------------------------------------------
+await check(
+  'student CAN read the photo of their own receipt',
+  'allow',
+  () => getDoc(doc(student, 'receipts', 'receipt-1')),
+);
+
+await check(
+  'student CANNOT read another student receipt photo',
+  'deny',
+  () => getDoc(doc(other, 'receipts', 'receipt-1')),
+);
+
+await check(
+  'admin CANNOT read a student receipt photo',
+  'deny',
+  () => getDoc(doc(admin, 'receipts', 'receipt-1')),
+);
+
+await check(
+  'student CAN list their own receipt photos (account deletion)',
+  'allow',
+  () =>
+    getDocs(
+      query(collection(student, 'receipts'), where('studentId', '==', STUDENT)),
+    ),
+);
+
+await check(
+  'student CANNOT list all receipt photos',
+  'deny',
+  () => getDocs(query(collection(student, 'receipts'))),
+);
+
+await check(
+  'student CAN store a receipt photo of normal size',
+  'allow',
+  () =>
+    setDoc(doc(student, 'receipts', 'new-receipt'), {
+      studentId: STUDENT,
+      imageBase64: 'A'.repeat(800000),
+      createdAt: new Date(),
+    }),
+);
+
+await check(
+  'student CANNOT store a receipt photo over the size cap',
+  'deny',
+  () =>
+    setDoc(doc(student, 'receipts', 'huge'), {
+      studentId: STUDENT,
+      imageBase64: 'A'.repeat(900000),
+      createdAt: new Date(),
+    }),
+);
+
+await check(
+  'student CANNOT store a receipt for another student',
+  'deny',
+  () =>
+    setDoc(doc(student, 'receipts', 'forged'), {
+      studentId: OTHER_STUDENT,
+      imageBase64: 'AAAA',
+      createdAt: new Date(),
+    }),
+);
+
+await check(
+  'student CANNOT add extra fields to a receipt',
+  'deny',
+  () =>
+    setDoc(doc(student, 'receipts', 'extra'), {
+      studentId: STUDENT,
+      imageBase64: 'AAAA',
+      createdAt: new Date(),
+      role: 'admin',
+    }),
+);
+
+await check(
+  'student CANNOT edit a stored receipt photo',
+  'deny',
+  () => updateDoc(doc(student, 'receipts', 'receipt-1'), { imageBase64: 'BBBB' }),
+);
+
+await check(
+  'student CANNOT delete another student receipt photo',
+  'deny',
+  () => deleteDoc(doc(other, 'receipts', 'receipt-1')),
+);
+
+await check(
+  'student CAN delete their own receipt photo',
+  'allow',
+  () => deleteDoc(doc(student, 'receipts', 'receipt-1')),
 );
 
 // ---- Signed out --------------------------------------------------------

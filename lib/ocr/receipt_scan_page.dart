@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -10,6 +11,8 @@ import '../models/category_catalogue.dart';
 import '../services/budget_alert_service.dart';
 import '../services/category_service.dart';
 import '../services/expense_service.dart';
+import '../services/receipt_image.dart';
+import '../services/receipt_service.dart';
 import '../widgets/category_badge.dart';
 import '../widgets/purchase_date_time_field.dart';
 import 'mlkit_ocr_service.dart';
@@ -44,6 +47,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   static const String _saveFailureMessage =
       'Unable to save expense. Please try again.';
   static const String _successMessage = 'Receipt saved successfully!';
+  static const String _photoNotStoredMessage =
+      'Items saved, but the receipt photo could not be stored.';
 
   /// The catalogue the administrator maintains. Starts as the seeded defaults
   /// and is replaced as soon as the stored catalogue has been read.
@@ -53,6 +58,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   final ImagePicker _imagePicker = ImagePicker();
   final OcrService _ocrService = MlKitOcrService();
   final ExpenseService _expenseService = ExpenseService();
+  final ReceiptService _receiptService = ReceiptService();
 
   final List<_ReceiptRow> _rows = <_ReceiptRow>[];
 
@@ -287,10 +293,21 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         )
         .toList(growable: false);
 
+    // The photo is stored first, so every expense can point at it. A photo
+    // that cannot be stored never stops the expenses from being saved.
+    String? receiptId;
+    var photoStored = true;
+    try {
+      receiptId = await _storeReceiptPhoto();
+    } catch (_) {
+      photoStored = false;
+    }
+
     try {
       await _expenseService.createExpensesFromReceipt(
         studentId: widget.studentId,
         drafts: drafts,
+        receiptId: receiptId,
       );
 
       // UCD019: several receipt lines at once can cross a budget threshold.
@@ -302,13 +319,36 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       }
 
       if (!mounted) return;
-      _showMessage(_successMessage);
+      _showMessage(photoStored ? _successMessage : _photoNotStoredMessage);
       Navigator.of(context).pop(true);
     } catch (_) {
+      // Nothing was saved, so the photo would be left with nothing pointing at
+      // it. Removing it is best effort.
+      if (receiptId != null) {
+        try {
+          await _receiptService.deleteReceipt(receiptId);
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() => _isSaving = false);
       _showMessage(_saveFailureMessage, isError: true);
     }
+  }
+
+  /// Compresses the scanned photo and stores it. Returns null when there is no
+  /// photo to store.
+  Future<String?> _storeReceiptPhoto() async {
+    final path = _imagePath;
+    if (path == null) return null;
+
+    final original = await File(path).readAsBytes();
+    // Decoding and re-encoding a large photo takes a moment, so it runs off
+    // the main thread to keep the screen responsive.
+    final jpeg = await compute(ReceiptImage.compress, original);
+    return _receiptService.saveReceipt(
+      studentId: widget.studentId,
+      jpeg: jpeg,
+    );
   }
 
   Category _categoryById(String? categoryId) {

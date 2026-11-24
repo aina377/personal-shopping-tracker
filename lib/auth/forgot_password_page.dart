@@ -227,8 +227,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
           ),
           const SizedBox(height: 16),
           const Text(
-            'Signed up with Google? There is no password to reset. Go back and '
-            'choose Continue with Google instead.',
+            'Signed up with Google and never set a password? There is nothing '
+            'to reset. Go back and choose Continue with Google, then set a '
+            'password under My Account.',
             style: TextStyle(color: Colors.grey, fontSize: 12.5, height: 1.4),
           ),
         ],

@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import 'models/app_category.dart';
 import 'models/expense.dart';
 import 'utils/expense_format.dart';
 import 'widgets/category_badge.dart';
+import 'widgets/receipt_photo_card.dart';
 
 export 'utils/expense_format.dart';
 
@@ -20,6 +23,7 @@ class ExpenseDetailPage extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     this.categoryIconName = CategoryIcons.fallbackName,
+    this.receiptLoader,
     super.key,
   });
 
@@ -28,6 +32,10 @@ class ExpenseDetailPage extends StatelessWidget {
   /// Icon name of the expense's category, looked up by the caller in the
   /// catalogue the administrator maintains.
   final String categoryIconName;
+
+  /// Loads a receipt photo. Injected only by tests; the app reads it from
+  /// Firestore.
+  final Future<Uint8List?> Function(String receiptId)? receiptLoader;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -132,12 +140,17 @@ class ExpenseDetailPage extends StatelessWidget {
             value: expense.note.isEmpty ? 'No note added' : expense.note,
             muted: expense.note.isEmpty,
           ),
-          if (expense.source == ExpenseSource.receipt)
+          if (expense.receiptId != null && expense.receiptId!.isNotEmpty)
+            ReceiptPhotoCard(
+              receiptId: expense.receiptId!,
+              loader: receiptLoader,
+            )
+          else if (expense.source == ExpenseSource.receipt)
             const Padding(
-              padding: EdgeInsets.only(top: 12),
+              padding: EdgeInsets.only(top: 4),
               child: Text(
-                'The receipt was read on your phone and was not uploaded, so '
-                'no receipt image is stored.',
+                'No photo of this receipt was stored. Receipts scanned before '
+                'photos were kept have none.',
                 style: TextStyle(color: Colors.grey, fontSize: 12),
               ),
             ),

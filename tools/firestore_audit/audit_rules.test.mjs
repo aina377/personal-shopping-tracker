@@ -9,6 +9,7 @@ const empty = () => ({
   expenses: [],
   budgets: [],
   notifications: [],
+  receipts: [],
   shoppingLists: [],
 });
 
@@ -29,7 +30,7 @@ function healthy() {
       data: {
         studentId: 'u1', categoryId: 'food', categoryNameSnapshot: 'Food',
         itemName: 'Rice', price: 5, quantity: 1, dateTime: new Date(),
-        hasTime: true, source: 'manual',
+        hasTime: true, source: 'manual', receiptId: null,
       },
     },
   ];
@@ -76,6 +77,7 @@ test('a legacy expense gets studentId, snapshot, dateTime and hasTime', () => {
     studentId: 'u1',
     categoryNameSnapshot: 'Food',
     dateTime: 'D',
+    receiptId: null,
     hasTime: true,
   });
 });
@@ -225,4 +227,39 @@ test('a profile without the verification flag gets false, not true', () => {
   const [problem] = analyse(data);
 
   assert.deepEqual(problem.patch.data, { emailVerificationRequired: false });
+});
+
+test('an expense pointing at a missing receipt photo has the link cleared', () => {
+  const data = healthy();
+  data.expenses[0].data.receiptId = 'gone';
+  const [problem] = analyse(data);
+
+  assert.deepEqual(problem.patch.data, { receiptId: null });
+});
+
+test('a receipt photo that an expense uses is fine', () => {
+  const data = healthy();
+  data.receipts = [{ id: 'r1', data: { studentId: 'u1', imageBase64: 'AAAA' } }];
+  data.expenses[0].data.receiptId = 'r1';
+
+  assert.deepEqual(analyse(data), []);
+});
+
+test('a receipt photo nobody uses is reported, not deleted', () => {
+  const data = healthy();
+  data.receipts = [{ id: 'r1', data: { studentId: 'u1', imageBase64: 'AAAA' } }];
+  const [problem] = analyse(data);
+
+  assert.equal(problem.patch, null);
+  assert.match(problem.message, /no expense points at this photo/);
+});
+
+test('a receipt with no owner or no photo is reported', () => {
+  const data = healthy();
+  data.receipts = [{ id: 'r1', data: {} }];
+  data.expenses[0].data.receiptId = 'r1';
+  const found = analyse(data);
+
+  assert.equal(found.length, 2);
+  assert.ok(found.every((p) => p.patch === null));
 });

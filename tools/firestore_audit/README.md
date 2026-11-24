@@ -16,6 +16,7 @@ then hide them from their owner without any error.
 | `usernames` | valid name, points at an existing account whose username is the same, email equals the account email |
 | `categories` | name present, an icon the app can draw, a `keywords` list |
 | `expenses` | `studentId` (legacy `userId` is copied), `categoryId` (matched by name when unique), `categoryNameSnapshot`, `dateTime` (legacy `date`), `hasTime`, quantity, price, owner exists, category still in the catalogue |
+| `receipts` | owner exists, has a photo, and some expense still points at it; an expense whose `receiptId` has no photo gets the link cleared |
 | `budgets` | owner, positive amount, weekly or monthly, start and end dates |
 | `notifications` | owner, `status`, `type` |
 | `shoppingLists` | `studentId`, `createdAt`, each item's `listId` and `inputMethod` |

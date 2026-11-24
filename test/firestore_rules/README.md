@@ -2,8 +2,8 @@
 
 Automated proof that `firestore.rules` isolates each student's data and keeps
 the category catalogue administrator-only, and that usernames cannot be listed,
-stolen or pointed at someone else's email. 46 checks, all passing (last run
-2026-11-24).
+stolen or pointed at someone else's email. 58 checks, all passing (last run
+2026-11-25).
 
 ## Running it
 
@@ -43,6 +43,7 @@ demo project ID.
 | Categories | every signed-in user reads them; only an admin writes them |
 | Usernames | anyone can read one by name (to log in), nobody can list them; a user can claim only a free, valid, lower-case name with their own uid and email, and delete only their own |
 | Sign-up sequence | the exact steps the app performs: free-username check while signed out, profile and username created together in one transaction, own profile readable, removal of an unverified sign-up |
+| Receipt photos | owner only (read, list, create, delete); no edit, no other student, no admin; size cap and a fixed set of fields |
 | Signed out | no access at all |
 
 ## Known limitation, verified by the `PROBE` check

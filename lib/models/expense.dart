@@ -35,6 +35,7 @@ class Expense {
     required this.createdAt,
     required this.updatedAt,
     this.hasTime = true,
+    this.receiptId,
   });
 
   final String id;
@@ -61,6 +62,11 @@ class Expense {
   /// Always null in this build: receipt images are read by OCR but not
   /// uploaded, so no Cloud Storage URL exists (approved deviation from SDD).
   final String? receiptImageUrl;
+
+  /// The `receipts/{id}` document holding the photo of the receipt this expense
+  /// was scanned from, or null for an expense typed in by hand (or whose photo
+  /// could not be stored). Every line of one receipt shares the same id.
+  final String? receiptId;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -90,6 +96,7 @@ class Expense {
       source: ExpenseSource.fromStorageValue(data['source']),
       note: data['note']?.toString() ?? '',
       receiptImageUrl: data['receiptImageUrl']?.toString(),
+      receiptId: data['receiptId']?.toString(),
       createdAt: _asDate(data['createdAt'] ?? data['dateTime'] ?? data['date']),
       updatedAt: _asDate(data['updatedAt'] ?? data['dateTime'] ?? data['date']),
     );

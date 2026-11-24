@@ -15,9 +15,9 @@ Last updated: 2026-11-24.
 | Check | Result |
 | --- | --- |
 | `flutter analyze` | No issues found |
-| `flutter test` | 140 tests pass |
-| Firestore rules test (`test/firestore_rules/`) | 46 checks pass (run 2026-11-24 in the local emulator) |
-| Data audit rules (`tools/firestore_audit/`, `node --test`) | 18 tests pass; the audit itself has not been run against the live project |
+| `flutter test` | 149 tests pass |
+| Firestore rules test (`test/firestore_rules/`) | 58 checks pass (run 2026-11-25 in the local emulator) |
+| Data audit rules (`tools/firestore_audit/`, `node --test`) | 22 tests pass; the audit itself has not been run against the live project |
 | OCR parser self-check (`dart run lib/ocr/receipt_parser_check.dart`) | 24 assertions pass |
 | `flutter build apk --debug` | Builds successfully |
 
@@ -128,7 +128,7 @@ never saved as expenses, so saved expenses still hold the item prices.
 Implemented in `lib/ocr/receipt_parser.dart`, `lib/ocr/ocr_service.dart` and
 `lib/ocr/receipt_scan_page.dart`.
 
-### 4.2 Receipt images are not uploaded; profile photos are stored in the profile
+### 4.2 Receipt and profile photos are stored in Firestore, not Cloud Storage
 
 **Profile photos (added 2026-11-24).** Students and administrators can take,
 choose or remove a profile photo on the account page. Cloud Storage is not
@@ -140,16 +140,34 @@ profile while the role is unchanged). `UserProfile.profileImageUrl` stays null.
 Implemented in `lib/profile/profile_photo_flow.dart`,
 `lib/widgets/profile_avatar.dart` and `ProfileService.updateProfileImage`.
 
-**Receipt images** are still not uploaded.
+**Receipt photos (added 2026-11-25).** The photo of a scanned receipt is now
+kept so a student can open the receipt an expense came from. On Save, the
+photo is read by ML Kit as before, then shrunk (longest side 1280 px, JPEG,
+at most 600 KB, smaller steps if needed) and stored as base64 in
+`receipts/{id}` with `{studentId, imageBase64, createdAt}`. Every expense
+created from that receipt carries `receiptId`, so one photo serves all its
+lines. The expense details screen shows the photo; a tap opens it full screen
+with pinch to zoom. The photo is kept in its own collection so the expense
+list never downloads photos.
+
+* If the photo cannot be stored, the expenses are still saved and the student
+  is told. If the expenses cannot be saved, the photo is removed again.
+* Deleting the last expense that uses a photo deletes the photo; deleting the
+  account deletes all of the student's photos.
+* Expenses scanned before this change have no photo, and the details screen
+  says so.
+* `firestore.rules`: only the owner can read, list, create or delete a photo;
+  it cannot be edited, the size is capped, and an administrator has no access.
+  Rules must be republished.
+* Implemented in `lib/services/receipt_image.dart`,
+  `lib/services/receipt_service.dart`, `lib/widgets/receipt_photo_card.dart`,
+  `ExpenseService` and `lib/ocr/receipt_scan_page.dart`.
+
+**Not stored:** shopping-list item images (`ShoppingListItem.imageUrl`) and
+`Expense.receiptImageUrl`, which stay null because there is no Cloud Storage.
 
 The SDD stores images in Firebase Cloud Storage. Cloud Storage requires the
-Blaze plan on this project, so no receipt or shopping-item image is uploaded.
-
-**Implemented instead:** the picked image is read on the device by ML Kit and
-then discarded. `Expense.receiptImageUrl`, `ShoppingListItem.imageUrl` and
-`UserProfile.profileImageUrl` exist in the model and in Firestore but are
-always null. The expense details screen states that the receipt was read on the
-phone and not stored, rather than showing a missing image.
+Blaze plan on this project, so every image is kept in Firestore instead.
 
 Affected: SDD tables 3.1, 3.4, 3.7, and `StorageService` in SDD 4.1, which is
 not implemented.
