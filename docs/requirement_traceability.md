@@ -6,7 +6,7 @@ Flutter + Firebase (Authentication, Cloud Firestore), Android.
 Baseline documents: the FYP report (Chapters 1 to 3), the SRS v1.2 (UCD001 to
 UCD024), the SDD v1.0, the use case diagram and the domain class diagram.
 
-Last updated: 2026-11-10.
+Last updated: 2026-11-24.
 
 ---
 
@@ -15,8 +15,9 @@ Last updated: 2026-11-10.
 | Check | Result |
 | --- | --- |
 | `flutter analyze` | No issues found |
-| `flutter test` | 18 tests pass |
-| Firestore rules test (`test/firestore_rules/`) | 26 checks pass |
+| `flutter test` | 128 tests pass |
+| Firestore rules test (`test/firestore_rules/`) | 26 checks passed when last run; 14 username checks have been added since and are not yet run (needs a JDK for the emulator) |
+| Data audit rules (`tools/firestore_audit/`, `node --test`) | 17 tests pass; the audit itself has not been run against the live project |
 | OCR parser self-check (`dart run lib/ocr/receipt_parser_check.dart`) | 24 assertions pass |
 | `flutter build apk --debug` | Builds successfully |
 
@@ -127,10 +128,22 @@ never saved as expenses, so saved expenses still hold the item prices.
 Implemented in `lib/ocr/receipt_parser.dart`, `lib/ocr/ocr_service.dart` and
 `lib/ocr/receipt_scan_page.dart`.
 
-### 4.2 Receipt and profile images are not uploaded
+### 4.2 Receipt images are not uploaded; profile photos are stored in the profile
+
+**Profile photos (added 2026-11-24).** Students and administrators can take,
+choose or remove a profile photo on the account page. Cloud Storage is not
+available, so the photo is scaled to at most 512 pixels by the image picker and
+saved as a base64 JPEG in `users/{uid}.profileImageBase64`, capped at 500 KB
+before encoding so the document stays far below Firestore's 1 MiB limit. The
+existing Firestore rules already allow it (the owner may update their own
+profile while the role is unchanged). `UserProfile.profileImageUrl` stays null.
+Implemented in `lib/profile/profile_photo_flow.dart`,
+`lib/widgets/profile_avatar.dart` and `ProfileService.updateProfileImage`.
+
+**Receipt images** are still not uploaded.
 
 The SDD stores images in Firebase Cloud Storage. Cloud Storage requires the
-Blaze plan on this project, so no image is uploaded.
+Blaze plan on this project, so no receipt or shopping-item image is uploaded.
 
 **Implemented instead:** the picked image is read on the device by ML Kit and
 then discarded. `Expense.receiptImageUrl`, `ShoppingListItem.imageUrl` and
@@ -191,7 +204,37 @@ and no admin screen displays expense data. The `PROBE` case in
 Closing it completely would require keeping the category usage count outside
 the `expenses` collection.
 
-### 4.7 Not implemented, and out of scope by agreement
+### 4.7 Usernames and forgotten password (added 2026-11-24)
+
+Not in the SRS. Added at the project owner's request.
+
+* **Username.** A student chooses a username when registering (3 to 20
+  characters: letters, numbers, dots, underscores; not case sensitive). Login
+  and "Forgotten password?" accept a username or an email address. Firebase
+  Authentication only knows email addresses, so `usernames/{name}` maps a name
+  to `{uid, email}`; the app reads it to find the email, then signs in as usual.
+  Accounts made before this, and Google accounts, have no username until they
+  set one under My Account. The name is held in `users/{uid}.username` and freed
+  when the account is deleted.
+* **Privacy trade-off.** The lookup must work before signing in, so
+  `firestore.rules` lets anyone `get` one `usernames` document. `list` is denied,
+  so names cannot be enumerated, but anyone who already knows a username can read
+  the email address behind it. Writes are limited to the signed-in owner, with
+  their own uid and email. The login and reset screens give the same answer for
+  an unknown username as for a wrong password.
+* **Forgotten password.** Find your account (username or email) then Check your
+  email. Firebase emails a reset *link*; a typed 6-digit code would need Cloud
+  Functions and the Blaze plan, which is out of scope.
+* **Not done.** Email addresses are not verified at registration, so an address
+  that does not exist can still register and could later be claimed by someone
+  else who creates it. Recommended as follow-up work.
+
+Implemented in `lib/utils/username.dart`, `lib/auth/auth_service.dart`,
+`lib/auth/forgot_password_page.dart`, `lib/auth/register_page.dart`,
+`lib/profile/profile_update_sheets.dart` and `ProfileService`.
+`firestore.rules` must be republished.
+
+### 4.8 Not implemented, and out of scope by agreement
 
 Barcode scanning and a product database (FYP report section 1.5), integration
 with online banking or e-wallet services, and advanced financial analytics.

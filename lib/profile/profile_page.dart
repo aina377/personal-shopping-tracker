@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
+import '../widgets/profile_avatar.dart';
 import 'account_deletion_service.dart';
 import 'delete_account_flow.dart';
+import 'profile_photo_flow.dart';
 import 'profile_update_sheets.dart';
 
 const Color _primaryGreen = Color(0xFF547A65);
@@ -37,6 +39,20 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _editName(UserProfile profile) async {
     final messenger = ScaffoldMessenger.of(context);
     final updated = await showEditNameSheet(context, profile: profile);
+
+    if (!updated) return;
+    messenger.showSnackBar(
+      const SnackBar(content: Text(kProfileUpdatedMessage)),
+    );
+  }
+
+  Future<void> _changePhoto(UserProfile profile) {
+    return changeProfilePhoto(context, profile: profile);
+  }
+
+  Future<void> _editUsername(UserProfile profile) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final updated = await showEditUsernameSheet(context, profile: profile);
 
     if (!updated) return;
     messenger.showSnackBar(
@@ -98,7 +114,10 @@ class _ProfilePageState extends State<ProfilePage> {
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              _ProfileHeaderCard(profile: profile),
+              _ProfileHeaderCard(
+                profile: profile,
+                onChangePhoto: () => _changePhoto(profile),
+              ),
               const SizedBox(height: 18),
               _AccountDetailsCard(profile: profile),
               const SizedBox(height: 18),
@@ -111,6 +130,14 @@ class _ProfilePageState extends State<ProfilePage> {
                 onPressed: () => _editName(profile),
                 icon: const Icon(Icons.edit_outlined),
                 label: const Text('Edit name'),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => _editUsername(profile),
+                icon: const Icon(Icons.alternate_email),
+                label: Text(
+                  profile.username.isEmpty ? 'Set username' : 'Change username',
+                ),
               ),
               const SizedBox(height: 10),
               if (hasPassword)
@@ -173,9 +200,13 @@ class _ProfileLoadError extends StatelessWidget {
 }
 
 class _ProfileHeaderCard extends StatelessWidget {
-  const _ProfileHeaderCard({required this.profile});
+  const _ProfileHeaderCard({
+    required this.profile,
+    required this.onChangePhoto,
+  });
 
   final UserProfile profile;
+  final VoidCallback onChangePhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -186,12 +217,50 @@ class _ProfileHeaderCard extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            // Profile images are not uploaded in this build, so
-            // `profileImageUrl` is always null and a default avatar is shown.
-            const CircleAvatar(
-              radius: 42,
-              backgroundColor: _lightGreen,
-              child: Icon(Icons.person_outline, size: 44, color: _primaryGreen),
+            // The photo is stored inside the profile document (Cloud Storage is
+            // not enabled). Tapping the picture or the camera badge changes it.
+            Semantics(
+              button: true,
+              label: 'Change profile photo',
+              child: GestureDetector(
+                onTap: onChangePhoto,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    ProfileAvatar(
+                      profile: profile,
+                      radius: 48,
+                      backgroundColor: _lightGreen,
+                      foregroundColor: _primaryGreen,
+                    ),
+                    Positioned(
+                      right: -2,
+                      bottom: -2,
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: _primaryGreen,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 3),
+                        ),
+                        child: const Icon(
+                          Icons.photo_camera,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: onChangePhoto,
+              child: Text(
+                profile.profileImageBytes == null
+                    ? 'Add profile photo'
+                    : 'Change photo',
+              ),
             ),
             const SizedBox(height: 14),
             Text(
@@ -202,6 +271,16 @@ class _ProfileHeaderCard extends StatelessWidget {
                 fontWeight: FontWeight.bold,
               ),
             ),
+            if (profile.username.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                '@${profile.username}',
+                style: const TextStyle(
+                  color: _primaryGreen,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             const SizedBox(height: 4),
             Text(
               profile.email,
@@ -245,6 +324,17 @@ class _AccountDetailsCard extends StatelessWidget {
               icon: Icons.person_outline,
               label: 'Name',
               value: name.isEmpty ? 'No name set' : name,
+            ),
+            const Divider(height: 24),
+            _DetailRow(
+              icon: Icons.alternate_email,
+              label: 'Username',
+              value: profile.username.isEmpty
+                  ? 'Not set'
+                  : '@${profile.username}',
+              note: profile.username.isEmpty
+                  ? 'Set one to log in with it instead of your email.'
+                  : null,
             ),
             const Divider(height: 24),
             _DetailRow(

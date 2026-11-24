@@ -22,6 +22,7 @@ import 'services/notification_service.dart';
 import 'services/push_notification_service.dart';
 import 'widgets/category_badge.dart';
 import 'widgets/category_catalogue_builder.dart';
+import 'widgets/profile_avatar.dart';
 import 'widgets/spending_status_info.dart';
 
 Future<void> main() async {
@@ -218,6 +219,16 @@ class _DashboardPageState extends State<DashboardPage> {
               ],
             ),
             actions: [
+              // The student's photo opens the account page, where it can be
+              // changed.
+              Tooltip(
+                message: 'My account',
+                child: GestureDetector(
+                  onTap: _openProfile,
+                  child: ProfileAvatar(profile: widget.profile, radius: 18),
+                ),
+              ),
+              const SizedBox(width: 4),
               // UCD019: unread budget alerts are counted on the bell so a
               // student notices one even if the device notification was
               // missed or the permission was denied.

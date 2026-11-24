@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'auth_service.dart';
+import 'forgot_password_page.dart';
 import 'register_page.dart';
 
 const Color _primaryGreen = Color(0xFF547A65);
@@ -33,8 +34,9 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => _isSubmitting = true);
 
     try {
-      await _authService.signInWithEmailAndPassword(
-        email: _emailController.text,
+      // The field takes a username or an email address.
+      await _authService.signInWithIdentifier(
+        identifier: _emailController.text,
         password: _passwordController.text,
       );
     } catch (error) {
@@ -55,6 +57,16 @@ class _LoginPageState extends State<LoginPage> {
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
+  }
+
+  /// Opens "Find your account", carrying over the email already typed here.
+  void _openForgotPassword() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) =>
+            ForgotPasswordPage(initialEmail: _emailController.text),
+      ),
+    );
   }
 
   void _showError(String message) {
@@ -106,12 +118,12 @@ class _LoginPageState extends State<LoginPage> {
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
+                      autofillHints: const [AutofillHints.username],
                       decoration: _inputDecoration(
-                        label: 'Email address',
-                        icon: Icons.email_outlined,
+                        label: 'Username or email address',
+                        icon: Icons.person_outline,
                       ),
-                      validator: _validateEmail,
+                      validator: _validateIdentifier,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -146,7 +158,14 @@ class _LoginPageState extends State<LoginPage> {
                             : const Text('Log in'),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: TextButton(
+                        onPressed: _isSubmitting ? null : _openForgotPassword,
+                        child: const Text('Forgotten password?'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     const Row(
                       children: [
                         Expanded(child: Divider()),
@@ -211,10 +230,10 @@ InputDecoration _inputDecoration({
   );
 }
 
-String? _validateEmail(String? value) {
-  final String email = value?.trim() ?? '';
-  if (email.isEmpty) return 'Please enter your email address';
-  if (!email.contains('@')) return 'Please enter a valid email address';
+String? _validateIdentifier(String? value) {
+  if ((value ?? '').trim().isEmpty) {
+    return 'Please enter your username or email address';
+  }
   return null;
 }
 

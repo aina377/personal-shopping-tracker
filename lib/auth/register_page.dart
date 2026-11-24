@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../services/profile_service.dart';
+import '../utils/username.dart';
 import 'auth_service.dart';
 
 const Color _registerPrimaryGreen = Color(0xFF0F7A43);
@@ -14,14 +16,20 @@ class RegisterPage extends StatefulWidget {
 
 class _RegisterPageState extends State<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
+  final _usernameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   final _authService = AuthService();
   bool _isSubmitting = false;
 
+  /// A username the server said is already taken, so the field can show the
+  /// message under it until the student types something else.
+  String? _takenUsername;
+
   @override
   void dispose() {
+    _usernameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -37,9 +45,13 @@ class _RegisterPageState extends State<RegisterPage> {
       await _authService.registerWithEmailAndPassword(
         email: _emailController.text,
         password: _passwordController.text,
+        username: _usernameController.text,
       );
 
       if (mounted) Navigator.of(context).pop();
+    } on UsernameTakenException {
+      _takenUsername = normalizeUsername(_usernameController.text);
+      _formKey.currentState?.validate();
     } catch (error) {
       _showError(_authService.errorMessage(error));
     } finally {
@@ -82,14 +94,39 @@ class _RegisterPageState extends State<RegisterPage> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Use an email address and password to get started.',
+                      'Choose a username, then add your email address and a '
+                      'password to get started.',
                       style: TextStyle(color: Colors.grey),
                     ),
                     const SizedBox(height: 32),
                     TextFormField(
+                      controller: _usernameController,
+                      autofillHints: const [AutofillHints.newUsername],
+                      autocorrect: false,
+                      textCapitalization: TextCapitalization.none,
+                      decoration: _registerInputDecoration(
+                        label: 'Username',
+                        icon: Icons.alternate_email,
+                      ).copyWith(
+                        helperText:
+                            'Letters, numbers, dots and underscores. You can '
+                            'log in with it.',
+                        helperMaxLines: 2,
+                      ),
+                      validator: (value) {
+                        final error = validateUsername(value);
+                        if (error != null) return error;
+                        if (normalizeUsername(value ?? '') == _takenUsername) {
+                          return kUsernameTakenMessage;
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.newUsername],
+                      autofillHints: const [AutofillHints.email],
                       decoration: _registerInputDecoration(
                         label: 'Email address',
                         icon: Icons.email_outlined,

@@ -36,6 +36,11 @@ await testEnv.withSecurityRulesDisabled(async (context) => {
   await setDoc(doc(db, 'users', STUDENT), { role: 'student', email: 's1@test' });
   await setDoc(doc(db, 'users', OTHER_STUDENT), { role: 'student', email: 's2@test' });
   await setDoc(doc(db, 'users', ADMIN), { role: 'admin', email: 'a@test' });
+  await setDoc(doc(db, 'usernames', 'aina'), { uid: STUDENT, email: 's1@test' });
+  await setDoc(doc(db, 'usernames', 'other_user'), {
+    uid: OTHER_STUDENT,
+    email: 's2@test',
+  });
   await setDoc(doc(db, 'categories', 'food-beverages'), {
     categoryName: 'Food & Beverages',
     adminId: ADMIN,
@@ -62,8 +67,13 @@ await testEnv.withSecurityRulesDisabled(async (context) => {
   });
 });
 
-const student = testEnv.authenticatedContext(STUDENT).firestore();
-const other = testEnv.authenticatedContext(OTHER_STUDENT).firestore();
+// The sign-in token carries the email, which the username rules compare.
+const student = testEnv
+  .authenticatedContext(STUDENT, { email: 's1@test' })
+  .firestore();
+const other = testEnv
+  .authenticatedContext(OTHER_STUDENT, { email: 's2@test' })
+  .firestore();
 const admin = testEnv.authenticatedContext(ADMIN).firestore();
 const anon = testEnv.unauthenticatedContext().firestore();
 
@@ -244,6 +254,91 @@ await check(
   'admin CAN delete a category',
   'allow',
   () => deleteDoc(doc(admin, 'categories', 'new-cat')),
+);
+
+// ---- Usernames ---------------------------------------------------------
+await check(
+  'signed out CAN read one username (to log in by username)',
+  'allow',
+  () => getDoc(doc(anon, 'usernames', 'aina')),
+);
+
+await check(
+  'signed out CANNOT list usernames (no enumeration)',
+  'deny',
+  () => getDocs(query(collection(anon, 'usernames'))),
+);
+
+await check(
+  'student CANNOT list usernames',
+  'deny',
+  () => getDocs(query(collection(student, 'usernames'))),
+);
+
+await check(
+  'student CAN claim a free username with their own uid and email',
+  'allow',
+  () => setDoc(doc(student, 'usernames', 'aina.new'), { uid: STUDENT, email: 's1@test' }),
+);
+
+await check(
+  'student CANNOT claim a username for another uid',
+  'deny',
+  () => setDoc(doc(student, 'usernames', 'stolen_1'), { uid: OTHER_STUDENT, email: 's1@test' }),
+);
+
+await check(
+  'student CANNOT map a username to someone else email',
+  'deny',
+  () => setDoc(doc(student, 'usernames', 'stolen_2'), { uid: STUDENT, email: 's2@test' }),
+);
+
+await check(
+  'student CANNOT claim an upper-case username',
+  'deny',
+  () => setDoc(doc(student, 'usernames', 'Upper'), { uid: STUDENT, email: 's1@test' }),
+);
+
+await check(
+  'student CANNOT claim a 2-character username',
+  'deny',
+  () => setDoc(doc(student, 'usernames', 'ab'), { uid: STUDENT, email: 's1@test' }),
+);
+
+await check(
+  'student CANNOT add extra fields to a username',
+  'deny',
+  () => setDoc(doc(student, 'usernames', 'extra_1'), { uid: STUDENT, email: 's1@test', role: 'admin' }),
+);
+
+await check(
+  'student CANNOT take over a username someone else holds',
+  'deny',
+  () => setDoc(doc(student, 'usernames', 'other_user'), { uid: STUDENT, email: 's1@test' }),
+);
+
+await check(
+  'student CANNOT change the email of their own username',
+  'deny',
+  () => updateDoc(doc(student, 'usernames', 'aina'), { email: 'x@test' }),
+);
+
+await check(
+  'student CANNOT delete someone else username',
+  'deny',
+  () => deleteDoc(doc(student, 'usernames', 'other_user')),
+);
+
+await check(
+  'student CAN delete their own username',
+  'allow',
+  () => deleteDoc(doc(student, 'usernames', 'aina')),
+);
+
+await check(
+  'signed out CANNOT claim a username',
+  'deny',
+  () => setDoc(doc(anon, 'usernames', 'anon_one'), { uid: 'x', email: 'x@test' }),
 );
 
 // ---- Signed out --------------------------------------------------------

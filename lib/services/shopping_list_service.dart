@@ -130,8 +130,10 @@ class ShoppingListService {
   Future<void> _saveEstimate({
     required String studentId,
     required PurchaseBudgetEstimate? estimate,
-  }) {
-    return _listReference(studentId).set(<String, dynamic>{
+  }) async {
+    // A merge write alone would create the list without `createdAt`.
+    await _ensureListExists(studentId);
+    await _listReference(studentId).set(<String, dynamic>{
       'studentId': studentId,
       'totalAmount': estimate?.potentialTotal ?? 0,
       'remainingBudget': estimate?.remainingBudget ?? 0,

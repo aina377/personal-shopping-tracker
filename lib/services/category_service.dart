@@ -150,13 +150,26 @@ class CategoryService {
   }
 
   Future<bool> _nameExists(String name, {String? exceptCategoryId}) async {
-    final snapshot = await _categories
-        .where('categoryName', isEqualTo: name)
-        .get();
+    // Compared in lower case, so "Pets" and "pets" cannot both exist. The
+    // catalogue is small, so reading it all is cheaper than an index.
+    final snapshot = await _categories.get();
 
     return snapshot.docs.any(
-      (document) => document.id != exceptCategoryId,
+      (document) =>
+          document.id != exceptCategoryId &&
+          sameCategoryName(
+            document.data()['categoryName']?.toString() ?? '',
+            name,
+          ),
     );
+  }
+
+  /// True when two category names are the same apart from letter case and
+  /// surrounding or repeated spaces.
+  static bool sameCategoryName(String first, String second) {
+    String clean(String value) =>
+        value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    return clean(first) == clean(second);
   }
 }
 

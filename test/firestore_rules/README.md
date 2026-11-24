@@ -1,7 +1,9 @@
 # Firestore security rules test
 
 Automated proof that `firestore.rules` isolates each student's data and keeps
-the category catalogue administrator-only. 26 checks, all passing.
+the category catalogue administrator-only, and that usernames cannot be listed,
+stolen or pointed at someone else's email. 26 checks passed when last run; 14
+username checks were added afterwards and still need a run.
 
 ## Running it
 
@@ -27,6 +29,7 @@ demo project ID.
 | Student isolation | a student reads only their own expenses, budgets, shopping list items and notifications |
 | Role escalation | a student cannot set `role: "admin"` on their own profile, but can rename themselves |
 | Categories | every signed-in user reads them; only an admin writes them |
+| Usernames | anyone can read one by name (to log in), nobody can list them; a user can claim only a free, valid, lower-case name with their own uid and email, and delete only their own |
 | Signed out | no access at all |
 
 ## Known limitation, verified by the `PROBE` check

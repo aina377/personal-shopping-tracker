@@ -51,6 +51,23 @@ service cloud.firestore {
       }
     }
 
+    // ---- Usernames ------------------------------------------------------
+    // A username is a second way to log in. Firebase Authentication only knows
+    // email addresses, so `usernames/{name}` maps a name to the email address it
+    // signs in with. It has to be readable before signing in, one document at a
+    // time. `list` stays denied, so the names cannot be enumerated; a person
+    // has to already know a username to learn its email address.
+    match /usernames/{username} {
+      allow get: if true;
+      allow create: if isSignedIn()
+                    && username.matches('^[a-z0-9_.]{3,20}$')
+                    && request.resource.data.keys().hasOnly(['uid', 'email'])
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.email.lower()
+                       == request.auth.token.email.lower();
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // ---- Expenses -------------------------------------------------------
     match /expenses/{expenseId} {
       // A student reads only their own expenses, one document or a whole list.

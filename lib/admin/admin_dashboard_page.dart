@@ -5,6 +5,7 @@ import '../auth/auth_service.dart';
 import '../models/app_category.dart';
 import '../models/user_profile.dart';
 import '../services/category_service.dart';
+import '../widgets/profile_avatar.dart';
 import 'admin_theme.dart';
 
 /// Landing screen for the administrator (UCD001 step 2.4).
@@ -74,7 +75,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
           children: [
-            _HeroCard(name: name, email: profile.email),
+            _HeroCard(profile: profile, name: name),
             const SizedBox(height: 16),
             _CatalogueStats(stream: _categoriesStream),
             const SizedBox(height: 28),
@@ -129,15 +130,12 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
 
 /// Gradient welcome card with the administrator's initial, name and role.
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.name, required this.email});
+  const _HeroCard({required this.profile, required this.name});
 
+  final UserProfile profile;
   final String name;
-  final String email;
 
-  String get _initial {
-    final trimmed = name.trim();
-    return trimmed.isEmpty ? 'A' : trimmed.characters.first.toUpperCase();
-  }
+  String get email => profile.email;
 
   @override
   Widget build(BuildContext context) {
@@ -168,25 +166,21 @@ class _HeroCard extends StatelessWidget {
               padding: const EdgeInsets.all(22),
               child: Row(
                 children: [
+                  // The administrator's photo, or their initial.
                   Container(
-                    width: 64,
-                    height: 64,
-                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.5),
+                        color: Colors.white.withValues(alpha: 0.6),
                         width: 2,
                       ),
                     ),
-                    child: Text(
-                      _initial,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    child: ProfileAvatar(
+                      profile: profile,
+                      radius: 32,
+                      backgroundColor: Colors.white.withValues(alpha: 0.2),
+                      foregroundColor: Colors.white,
                     ),
                   ),
                   const SizedBox(width: 16),

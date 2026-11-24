@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
+import '../utils/username.dart';
 
 /// UCD004 messages taken from the SRS.
 const String kNameEmptyMessage = 'Name cannot be empty.';
@@ -32,6 +33,22 @@ Future<bool> showEditNameSheet(
     },
   );
   controller.dispose();
+  return result ?? false;
+}
+
+/// UCD004. Sets or changes the username used to log in.
+///
+/// Returns true when it was saved. Accounts made before usernames existed, and
+/// Google accounts, have none until they set one here.
+Future<bool> showEditUsernameSheet(
+  BuildContext context, {
+  required UserProfile profile,
+}) async {
+  final result = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) => _EditUsernameSheet(profile: profile),
+  );
   return result ?? false;
 }
 
@@ -141,6 +158,111 @@ class _EditNameSheetState extends State<_EditNameSheet> {
         _SheetActions(
           saving: _saving,
           saveLabel: 'Save changes',
+          savingLabel: 'Saving...',
+          onSave: _save,
+        ),
+      ],
+    );
+  }
+}
+
+class _EditUsernameSheet extends StatefulWidget {
+  const _EditUsernameSheet({required this.profile});
+
+  final UserProfile profile;
+
+  @override
+  State<_EditUsernameSheet> createState() => _EditUsernameSheetState();
+}
+
+class _EditUsernameSheetState extends State<_EditUsernameSheet> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final ProfileService _profileService = ProfileService();
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.profile.username,
+  );
+  bool _saving = false;
+  String? _errorMessage;
+
+  /// A name the server said is taken, shown under the field.
+  String? _takenUsername;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _saving = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await _profileService.setUsername(
+        uid: widget.profile.uid,
+        email: widget.profile.email,
+        username: _controller.text,
+        previousUsername: widget.profile.username,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } on UsernameTakenException {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _takenUsername = normalizeUsername(_controller.text);
+      });
+      _formKey.currentState?.validate();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _errorMessage = updateErrorMessage(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasUsername = widget.profile.username.isNotEmpty;
+
+    return _SheetLayout(
+      title: hasUsername ? 'Change username' : 'Set a username',
+      subtitle:
+          'You can log in with your username or your email address. Letters, '
+          'numbers, dots and underscores, 3 to 20 characters.',
+      children: [
+        Form(
+          key: _formKey,
+          child: TextFormField(
+            controller: _controller,
+            enabled: !_saving,
+            autocorrect: false,
+            textCapitalization: TextCapitalization.none,
+            decoration: const InputDecoration(
+              labelText: 'Username',
+              prefixIcon: Icon(Icons.alternate_email),
+              border: OutlineInputBorder(),
+            ),
+            validator: (value) {
+              final error = validateUsername(value);
+              if (error != null) return error;
+              if (normalizeUsername(value ?? '') == _takenUsername) {
+                return kUsernameTakenMessage;
+              }
+              return null;
+            },
+          ),
+        ),
+        if (_errorMessage != null) _SheetError(message: _errorMessage!),
+        const SizedBox(height: 24),
+        _SheetActions(
+          saving: _saving,
+          saveLabel: 'Save username',
           savingLabel: 'Saving...',
           onSave: _save,
         ),

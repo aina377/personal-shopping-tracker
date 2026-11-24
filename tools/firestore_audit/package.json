@@ -1,0 +1,13 @@
+{
+  "name": "firestore-audit",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test",
+    "audit": "node audit.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

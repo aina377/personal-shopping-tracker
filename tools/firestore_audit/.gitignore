@@ -1,0 +1,5 @@
+# Service account keys give full access to the Firebase project.
+*.json
+!package.json
+!package-lock.json
+node_modules/

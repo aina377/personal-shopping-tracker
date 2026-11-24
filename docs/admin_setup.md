@@ -71,11 +71,23 @@ firebase deploy --only firestore:rules --project personal-shopping-tracke-9b3a0
 | Collection | Student | Admin |
 | --- | --- | --- |
 | `users/{uid}` and `users/{uid}/settings` | own document only, cannot change own `role` | own document only |
+| `usernames/{name}` | read one by name (needed to log in by username), cannot list; create or delete only their own | same as a student |
 | `expenses`, `budgets`, `notifications` | own documents only (`studentId`) | no access |
 | `shoppingLists/{uid}` and its `items` | own list only | no access |
 | `categories` | read only | create, update, delete |
 
 Anything not listed is denied.
+
+Republish `firestore.rules` after every change to it. Logging in by username
+does not work until the `usernames` rule is published.
+
+### Checking the data itself
+
+`tools/firestore_audit/` compares the stored documents with what the app
+expects (legacy `userId` expenses, missing `role` or `username`, usernames
+without a mapping, expenses in a deleted category, and so on). It only reports
+unless run with `--fix`, which fills in missing fields and never deletes or
+promotes anyone. See the README in that folder.
 
 ### How UCD014 reads expenses without exposing spending
 

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'shopping_list.dart' show asFirestoreDate;
@@ -31,16 +34,45 @@ class UserProfile {
     required this.profileImageUrl,
     required this.createdAt,
     required this.updatedAt,
+    this.profileImageBase64,
+    this.username = '',
   });
 
   final String uid;
   final String email;
   final String displayName;
+
+  /// Lower-case login name, or empty when the account has none yet (accounts
+  /// made before usernames existed, and Google accounts, until they set one).
+  /// Held in `users/{uid}.username` and in `usernames/{username}`.
+  final String username;
   final UserRole role;
 
-  /// Always null in this build: profile images are not uploaded because Cloud
-  /// Storage is not enabled (approved deviation from SDD table 3.1).
+  /// Always null in this build: Cloud Storage is not enabled (approved
+  /// deviation from SDD table 3.1), so [profileImageBase64] is used instead.
   final String? profileImageUrl;
+
+  /// The profile photo, stored inside the profile document itself as a small
+  /// base64 JPEG (at most [maxProfileImageBytes] before encoding). This is how
+  /// photos work without Cloud Storage; see `ProfileService.updateProfileImage`.
+  final String? profileImageBase64;
+
+  /// Largest photo, in bytes, that is stored. The picker already scales the
+  /// photo down, so a real photo is far smaller; the limit keeps the profile
+  /// document well under Firestore's 1 MiB document size.
+  static const int maxProfileImageBytes = 500 * 1024;
+
+  /// The decoded photo, or null when there is none or it cannot be read.
+  Uint8List? get profileImageBytes {
+    final encoded = profileImageBase64;
+    if (encoded == null || encoded.isEmpty) return null;
+    try {
+      return base64Decode(encoded);
+    } on FormatException {
+      return null;
+    }
+  }
+
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -55,8 +87,10 @@ class UserProfile {
       uid: document.id,
       email: data['email']?.toString() ?? '',
       displayName: data['displayName']?.toString() ?? '',
+      username: data['username']?.toString() ?? '',
       role: UserRole.fromStorageValue(data['role']),
       profileImageUrl: data['profileImageUrl']?.toString(),
+      profileImageBase64: data['profileImageBase64']?.toString(),
       createdAt: asFirestoreDate(data['createdAt']),
       updatedAt: asFirestoreDate(data['updatedAt']),
     );
