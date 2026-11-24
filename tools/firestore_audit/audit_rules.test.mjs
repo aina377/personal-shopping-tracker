@@ -16,8 +16,8 @@ const empty = () => ({
 function healthy() {
   const data = empty();
   data.users = [
-    { id: 'u1', data: { role: 'student', email: 'a@x.com', username: 'aina' }, settings: [] },
-    { id: 'ad', data: { role: 'admin', email: 'ad@x.com', username: '' }, settings: [] },
+    { id: 'u1', data: { role: 'student', email: 'a@x.com', username: 'aina', emailVerificationRequired: false }, settings: [] },
+    { id: 'ad', data: { role: 'admin', email: 'ad@x.com', username: '', emailVerificationRequired: false }, settings: [] },
   ];
   data.usernames = [{ id: 'aina', data: { uid: 'u1', email: 'a@x.com' } }];
   data.categories = [
@@ -125,7 +125,11 @@ test('a profile without role or username is repaired to the safe defaults', () =
   data.usernames = [];
   const patches = analyse(data).map((p) => p.patch.data);
 
-  assert.deepEqual(patches, [{ role: 'student' }, { username: '' }]);
+  assert.deepEqual(patches, [
+    { role: 'student' },
+    { emailVerificationRequired: false },
+    { username: '' },
+  ]);
 });
 
 test('a role is never promoted to admin', () => {
@@ -213,4 +217,12 @@ test('an active budget that no longer exists is reported', () => {
   const [problem] = analyse(data);
 
   assert.match(problem.message, /does not exist/);
+});
+
+test('a profile without the verification flag gets false, not true', () => {
+  const data = healthy();
+  delete data.users[0].data.emailVerificationRequired;
+  const [problem] = analyse(data);
+
+  assert.deepEqual(problem.patch.data, { emailVerificationRequired: false });
 });

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
 import 'login_page.dart';
+import 'verify_email_page.dart';
 
 /// Decides what a signed-in user sees (UCD001 step 2.3 and 2.4).
 ///
@@ -27,6 +28,10 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   final ProfileService _profileService = ProfileService();
+
+  /// Accounts whose email address was verified during this session, so the
+  /// gate moves on at once without waiting for the next profile update.
+  final Set<String> _verifiedUids = <String>{};
 
   @override
   Widget build(BuildContext context) {
@@ -60,14 +65,36 @@ class _AuthGateState extends State<AuthGate> {
                 profileSnapshot.data ??
                 UserProfile.fallback(uid: user.uid, email: user.email ?? '');
 
-            return profile.isAdmin
-                ? widget.adminBuilder(user, profile)
-                : widget.studentBuilder(user, profile);
+            if (profile.isAdmin) return widget.adminBuilder(user, profile);
+
+            // A new email-and-password student must verify the address first.
+            // Older accounts, Google accounts and the administrator are exempt.
+            if (needsEmailVerification(
+                  profile: profile,
+                  emailVerified: user.emailVerified,
+                ) &&
+                !_verifiedUids.contains(user.uid)) {
+              return VerifyEmailPage(
+                email: user.email ?? profile.email,
+                onVerified: () => setState(() => _verifiedUids.add(user.uid)),
+              );
+            }
+
+            return widget.studentBuilder(user, profile);
           },
         );
       },
     );
   }
+}
+
+/// True when [profile] belongs to a student who still has to open the link in
+/// the verification email.
+bool needsEmailVerification({
+  required UserProfile profile,
+  required bool emailVerified,
+}) {
+  return !profile.isAdmin && profile.emailVerificationRequired && !emailVerified;
 }
 
 class _LoadingScreen extends StatelessWidget {

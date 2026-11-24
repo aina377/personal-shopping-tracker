@@ -17,7 +17,10 @@ UCD002 note 3). There is no admin registration screen.
 1. Open the app and register a normal account with the email you want to use as
    the administrator, for example `admin@uitmjasin.test`. Registering through
    the app creates both the Firebase Authentication user and the matching
-   `users/{uid}` profile document.
+   `users/{uid}` profile document. The app will then show "Verify your email";
+   leave it open (or sign out). An address that cannot receive mail does not
+   matter here, because the verification screen is skipped for an administrator
+   as soon as the role below is changed.
 2. In the Console, open **Build → Authentication → Users** and copy the **User
    UID** of that account.
 3. Open **Build → Firestore Database → Data → `users`** and click the document

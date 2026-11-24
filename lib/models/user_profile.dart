@@ -36,6 +36,7 @@ class UserProfile {
     required this.updatedAt,
     this.profileImageBase64,
     this.username = '',
+    this.emailVerificationRequired = false,
   });
 
   final String uid;
@@ -46,6 +47,12 @@ class UserProfile {
   /// made before usernames existed, and Google accounts, until they set one).
   /// Held in `users/{uid}.username` and in `usernames/{username}`.
   final String username;
+
+  /// True for an email-and-password student account created after email
+  /// verification was added: it must open the link in the verification email
+  /// before it can use the app. Accounts made earlier, Google accounts and the
+  /// administrator do not have it, so they are never locked out.
+  final bool emailVerificationRequired;
   final UserRole role;
 
   /// Always null in this build: Cloud Storage is not enabled (approved
@@ -88,6 +95,7 @@ class UserProfile {
       email: data['email']?.toString() ?? '',
       displayName: data['displayName']?.toString() ?? '',
       username: data['username']?.toString() ?? '',
+      emailVerificationRequired: data['emailVerificationRequired'] == true,
       role: UserRole.fromStorageValue(data['role']),
       profileImageUrl: data['profileImageUrl']?.toString(),
       profileImageBase64: data['profileImageBase64']?.toString(),

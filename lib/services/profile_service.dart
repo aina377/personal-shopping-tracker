@@ -31,7 +31,11 @@ class ProfileService {
   /// transaction as the profile, so a profile never exists without the username
   /// that belongs to it. Throws [UsernameTakenException] when someone else
   /// holds it.
-  Future<void> ensureStudentProfile(User user, {String? username}) async {
+  Future<void> ensureStudentProfile(
+    User user, {
+    String? username,
+    bool requireEmailVerification = false,
+  }) async {
     final reference = _profileReference(user.uid);
     final name = username == null ? null : normalizeUsername(username);
 
@@ -60,6 +64,7 @@ class ProfileService {
         // `profileImageBase64` (Cloud Storage is not enabled).
         'username': name ?? '',
         'profileImageUrl': null,
+        'emailVerificationRequired': requireEmailVerification,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });

@@ -15,9 +15,9 @@ Last updated: 2026-11-24.
 | Check | Result |
 | --- | --- |
 | `flutter analyze` | No issues found |
-| `flutter test` | 128 tests pass |
+| `flutter test` | 140 tests pass |
 | Firestore rules test (`test/firestore_rules/`) | 26 checks passed when last run; 14 username checks have been added since and are not yet run (needs a JDK for the emulator) |
-| Data audit rules (`tools/firestore_audit/`, `node --test`) | 17 tests pass; the audit itself has not been run against the live project |
+| Data audit rules (`tools/firestore_audit/`, `node --test`) | 18 tests pass; the audit itself has not been run against the live project |
 | OCR parser self-check (`dart run lib/ocr/receipt_parser_check.dart`) | 24 assertions pass |
 | `flutter build apk --debug` | Builds successfully |
 
@@ -225,12 +225,22 @@ Not in the SRS. Added at the project owner's request.
 * **Forgotten password.** Find your account (username or email) then Check your
   email. Firebase emails a reset *link*; a typed 6-digit code would need Cloud
   Functions and the Blaze plan, which is out of scope.
-* **Not done.** Email addresses are not verified at registration, so an address
-  that does not exist can still register and could later be claimed by someone
-  else who creates it. Recommended as follow-up work.
+* **Email verification.** A student who registers with email and password gets a
+  verification email and sees "Verify your email" until the link is opened; the
+  page checks by itself every 3 seconds and offers a resend (60 second
+  countdown), "Wrong email address? Start again" (removes the unverified
+  account, profile and username) and Sign out. This stops an address that does
+  not exist, or is mistyped, from becoming a working account that someone else
+  could later claim by creating that address. Only accounts created after this
+  change carry `users/{uid}.emailVerificationRequired: true`; older accounts,
+  Google accounts and the administrator are never locked out. The gate is in
+  the app (`AuthGate`), not in the Firestore rules, so it does not stop someone
+  who calls Firestore directly with their own unverified account. Enforcing it
+  in the rules would lock out every existing unverified account.
 
 Implemented in `lib/utils/username.dart`, `lib/auth/auth_service.dart`,
-`lib/auth/forgot_password_page.dart`, `lib/auth/register_page.dart`,
+`lib/auth/forgot_password_page.dart`, `lib/auth/verify_email_page.dart`,
+`lib/auth/auth_gate.dart`, `lib/auth/register_page.dart`,
 `lib/profile/profile_update_sheets.dart` and `ProfileService`.
 `firestore.rules` must be republished.
 

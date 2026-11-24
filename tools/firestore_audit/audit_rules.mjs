@@ -69,6 +69,14 @@ export function analyse(data) {
     }
     if (!isText(user.email)) report(where, 'has no email address');
 
+    if (typeof user.emailVerificationRequired !== 'boolean') {
+      // Missing means "not required", which is what the app already assumes, so
+      // writing false changes nothing for the account and only completes it.
+      fix(where, 'has no emailVerificationRequired field; set to false', where, {
+        emailVerificationRequired: false,
+      });
+    }
+
     const username = user.username;
     if (username === undefined) {
       fix(where, 'has no username field; set to "" (none yet)', where, {

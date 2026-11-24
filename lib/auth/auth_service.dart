@@ -36,13 +36,54 @@ class AuthService {
     );
 
     try {
-      await _ensureProfile(credential.user, username: username);
+      await _ensureProfile(
+        credential.user,
+        username: username,
+        requireEmailVerification: true,
+      );
     } on UsernameTakenException {
       // Someone claimed it between the check and now: undo the account.
       await credential.user?.delete();
       rethrow;
     }
+
+    // The account is already usable once verified; a failed send must not undo
+    // the sign-up, because the verification screen has a "Send again" button.
+    try {
+      await credential.user?.sendEmailVerification();
+    } catch (_) {}
     return credential;
+  }
+
+  /// Sends the verification email again.
+  Future<void> sendVerificationEmail() async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) throw StateError('You are not signed in.');
+    await user.sendEmailVerification();
+  }
+
+  /// Re-reads the account from Firebase and says whether the email address has
+  /// been verified (the student opened the link in the email).
+  Future<bool> refreshEmailVerified() async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) return false;
+    await user.reload();
+    return _firebaseAuth.currentUser?.emailVerified ?? false;
+  }
+
+  /// For someone who signed up with a wrong or unreachable email address and
+  /// cannot verify it: removes the unverified account, its profile and its
+  /// username so they can register again. Refuses a verified account.
+  Future<void> cancelUnverifiedSignUp() async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) return;
+    await user.reload();
+    final current = _firebaseAuth.currentUser;
+    if (current == null || current.emailVerified) {
+      throw StateError('This account is already verified.');
+    }
+    await _profileService.deleteProfile(current.uid);
+    await current.delete();
   }
 
   /// Logs in with a username or an email address plus the password.
@@ -161,11 +202,19 @@ class AuthService {
     }
   }
 
-  Future<void> _ensureProfile(User? user, {String? username}) async {
+  Future<void> _ensureProfile(
+    User? user, {
+    String? username,
+    bool requireEmailVerification = false,
+  }) async {
     if (user == null) {
       throw StateError('Authentication did not return a user.');
     }
-    await _profileService.ensureStudentProfile(user, username: username);
+    await _profileService.ensureStudentProfile(
+      user,
+      username: username,
+      requireEmailVerification: requireEmailVerification,
+    );
   }
 
   String errorMessage(Object error) {
