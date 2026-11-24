@@ -1,10 +1,12 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:personal_shopping_tracker/services/receipt_image.dart';
+import 'package:personal_shopping_tracker/services/receipt_service.dart';
 import 'package:personal_shopping_tracker/widgets/receipt_photo_card.dart';
 
 /// A noisy photo-like image: noise does not compress well, which is the worst
@@ -27,6 +29,8 @@ final Uint8List _png = Uint8List.fromList(
 );
 
 void main() {
+  failureReasonTests();
+
   group('ReceiptImage.compress', () {
     test('a large noisy photo ends up within the size limit', () {
       final original = _noisyJpeg(2400, 3200);
@@ -135,6 +139,39 @@ void main() {
 
       expect(calls, 2);
       expect(find.byType(Image), findsOneWidget);
+    });
+  });
+}
+
+void failureReasonTests() {
+  group('ReceiptService.describeFailure', () {
+    test('names unpublished rules for permission-denied', () {
+      expect(
+        ReceiptService.describeFailure(
+          FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+        ),
+        contains('firestore.rules'),
+      );
+    });
+
+    test('names a missing connection', () {
+      expect(
+        ReceiptService.describeFailure(
+          FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+        ),
+        contains('connection'),
+      );
+    });
+
+    test('passes on the message of a photo that is not usable', () {
+      expect(
+        ReceiptService.describeFailure(const FormatException('Too big.')),
+        'Too big.',
+      );
+    });
+
+    test('never hides an unknown failure', () {
+      expect(ReceiptService.describeFailure(StateError('x')), contains('StateError'));
     });
   });
 }

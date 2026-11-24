@@ -21,6 +21,22 @@ class ReceiptService {
   CollectionReference<Map<String, dynamic>> get _receipts =>
       _firestore.collection('receipts');
 
+  /// A short, plain reason a receipt photo could not be stored, for the message
+  /// shown to the student. Without it the failure is invisible.
+  static String describeFailure(Object error) {
+    if (error is FirebaseException) {
+      if (error.code == 'permission-denied') {
+        return 'the database refused it (publish the latest firestore.rules)';
+      }
+      if (error.code == 'unavailable' || error.code == 'deadline-exceeded') {
+        return 'there is no connection';
+      }
+      return 'database error ${error.code}';
+    }
+    if (error is FormatException) return error.message;
+    return 'unexpected error (${error.runtimeType})';
+  }
+
   /// Saves [jpeg] (already compressed) and returns the new receipt id.
   Future<String> saveReceipt({
     required String studentId,

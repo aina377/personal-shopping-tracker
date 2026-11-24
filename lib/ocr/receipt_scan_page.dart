@@ -296,11 +296,12 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
     // The photo is stored first, so every expense can point at it. A photo
     // that cannot be stored never stops the expenses from being saved.
     String? receiptId;
-    var photoStored = true;
+    String? photoProblem;
     try {
       receiptId = await _storeReceiptPhoto();
-    } catch (_) {
-      photoStored = false;
+    } catch (error, stack) {
+      photoProblem = ReceiptService.describeFailure(error);
+      debugPrint('Receipt photo not stored: $error\n$stack');
     }
 
     try {
@@ -319,7 +320,11 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       }
 
       if (!mounted) return;
-      _showMessage(photoStored ? _successMessage : _photoNotStoredMessage);
+      _showMessage(
+        photoProblem == null
+            ? _successMessage
+            : '$_photoNotStoredMessage Reason: $photoProblem.',
+      );
       Navigator.of(context).pop(true);
     } catch (_) {
       // Nothing was saved, so the photo would be left with nothing pointing at
