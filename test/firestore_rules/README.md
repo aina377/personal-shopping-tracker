@@ -2,8 +2,8 @@
 
 Automated proof that `firestore.rules` isolates each student's data and keeps
 the category catalogue administrator-only, and that usernames cannot be listed,
-stolen or pointed at someone else's email. 26 checks passed when last run; 14
-username checks were added afterwards and still need a run.
+stolen or pointed at someone else's email. 46 checks, all passing (last run
+2026-11-24).
 
 ## Running it
 
@@ -15,6 +15,18 @@ npm install @firebase/rules-unit-testing firebase
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 firebase emulators:exec --only firestore --project demo-rules-test "node rules_test.mjs"
+```
+
+Recent `firebase-tools` versions refuse a rules file outside the folder that
+holds `firebase.json`, so the `firebase.json` here fails with "is outside of
+project directory". Run it with a temporary config in the project root instead:
+
+```powershell
+# from the project root
+'{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"port":8899},"ui":{"enabled":false},"singleProjectMode":true}}' | Set-Content firebase.rulestest.json
+cd test\firestore_rules
+firebase emulators:exec --config ..\..\firebase.rulestest.json --only firestore --project demo-rules-test "node rules_test.mjs"
+cd ..\..; Remove-Item firebase.rulestest.json
 ```
 
 Nothing touches the real Firebase project: the emulator runs locally against a
@@ -30,6 +42,7 @@ demo project ID.
 | Role escalation | a student cannot set `role: "admin"` on their own profile, but can rename themselves |
 | Categories | every signed-in user reads them; only an admin writes them |
 | Usernames | anyone can read one by name (to log in), nobody can list them; a user can claim only a free, valid, lower-case name with their own uid and email, and delete only their own |
+| Sign-up sequence | the exact steps the app performs: free-username check while signed out, profile and username created together in one transaction, own profile readable, removal of an unverified sign-up |
 | Signed out | no access at all |
 
 ## Known limitation, verified by the `PROBE` check

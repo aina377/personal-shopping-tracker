@@ -10,6 +10,8 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  runTransaction,
+  writeBatch,
   collection,
   query,
   where,
@@ -339,6 +341,79 @@ await check(
   'signed out CANNOT claim a username',
   'deny',
   () => setDoc(doc(anon, 'usernames', 'anon_one'), { uid: 'x', email: 'x@test' }),
+);
+
+// ---- The exact sign-up sequence the app performs ------------------------
+// A brand-new account (no profile yet, email in its token) registers.
+const fresh = testEnv
+  .authenticatedContext('fresh-uid', { email: 'fresh@test' })
+  .firestore();
+const freshProfile = {
+  email: 'fresh@test',
+  displayName: '',
+  role: 'student',
+  username: 'fresh_user',
+  profileImageUrl: null,
+  emailVerificationRequired: true,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+await check(
+  'sign-up step 1: a signed-out visitor can check that a username is free',
+  'allow',
+  () => getDoc(doc(anon, 'usernames', 'fresh_user')),
+);
+
+await check(
+  'sign-up step 2: profile and username are created together in a transaction',
+  'allow',
+  () =>
+    runTransaction(fresh, async (transaction) => {
+      const profile = await transaction.get(doc(fresh, 'users', 'fresh-uid'));
+      const claimed = await transaction.get(doc(fresh, 'usernames', 'fresh_user'));
+      if (profile.exists() || claimed.exists()) throw new Error('not fresh');
+      transaction.set(doc(fresh, 'usernames', 'fresh_user'), {
+        uid: 'fresh-uid',
+        email: 'fresh@test',
+      });
+      transaction.set(doc(fresh, 'users', 'fresh-uid'), freshProfile);
+    }),
+);
+
+await check(
+  'after sign-up: the new user reads their own profile',
+  'allow',
+  () => getDoc(doc(fresh, 'users', 'fresh-uid')),
+);
+
+await check(
+  'after sign-up: the login lookup finds the new username while signed out',
+  'allow',
+  () => getDoc(doc(anon, 'usernames', 'fresh_user')),
+);
+
+await check(
+  '"Wrong email address? Start again": profile and username are removed together',
+  'allow',
+  () => {
+    const batch = writeBatch(fresh);
+    batch.delete(doc(fresh, 'usernames', 'fresh_user'));
+    batch.delete(doc(fresh, 'users', 'fresh-uid'));
+    return batch.commit();
+  },
+);
+
+await check(
+  'sign-up with a username that is already taken is refused',
+  'deny',
+  () =>
+    runTransaction(fresh, async (transaction) => {
+      transaction.set(doc(fresh, 'usernames', 'aina.new'), {
+        uid: 'fresh-uid',
+        email: 'fresh@test',
+      });
+    }),
 );
 
 // ---- Signed out --------------------------------------------------------

@@ -16,7 +16,7 @@ Last updated: 2026-11-24.
 | --- | --- |
 | `flutter analyze` | No issues found |
 | `flutter test` | 140 tests pass |
-| Firestore rules test (`test/firestore_rules/`) | 26 checks passed when last run; 14 username checks have been added since and are not yet run (needs a JDK for the emulator) |
+| Firestore rules test (`test/firestore_rules/`) | 46 checks pass (run 2026-11-24 in the local emulator) |
 | Data audit rules (`tools/firestore_audit/`, `node --test`) | 18 tests pass; the audit itself has not been run against the live project |
 | OCR parser self-check (`dart run lib/ocr/receipt_parser_check.dart`) | 24 assertions pass |
 | `flutter build apk --debug` | Builds successfully |
@@ -242,7 +242,9 @@ Implemented in `lib/utils/username.dart`, `lib/auth/auth_service.dart`,
 `lib/auth/forgot_password_page.dart`, `lib/auth/verify_email_page.dart`,
 `lib/auth/auth_gate.dart`, `lib/auth/register_page.dart`,
 `lib/profile/profile_update_sheets.dart` and `ProfileService`.
-`firestore.rules` must be republished.
+`firestore.rules` must be republished: until it is, registering and logging in
+by username fail with "permission-denied" because the live project still has
+the older rules.
 
 ### 4.8 Not implemented, and out of scope by agreement
 
