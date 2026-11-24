@@ -1,7 +1,7 @@
 import '../models/app_notification.dart';
 import '../models/budget.dart';
-import '../models/expense.dart';
 import 'budget_service.dart';
+import 'budget_summary.dart';
 import 'expense_service.dart';
 import 'notification_service.dart';
 import 'push_notification_service.dart';
@@ -32,19 +32,18 @@ class BudgetAlertService {
     if (budget == null) return null;
 
     final expenses = await _expenseService.fetchStudentExpenses(studentId);
-    final totalSpending = Expense.totalOf(
-      expenses.where((expense) => budget.isActiveOn(expense.dateTime)),
-    );
-    final status = SpendingStatus.evaluate(
-      totalSpending: totalSpending,
-      budgetAmount: budget.amount,
-    );
-    final type = NotificationType.fromSpendingStatus(status);
+    // Same calculation as the dashboard and the Budget page.
+    final summary = BudgetSummary.of(budget, expenses);
+    final type = NotificationType.fromSpendingStatus(summary.status);
     if (type == null) return null;
+
+    // The same sentence the dashboard banner shows.
+    final message = summary.statusMessage(budget.period);
 
     await _notificationService.createAlert(
       studentId: studentId,
       type: type,
+      message: message,
       budgetId: budget.id,
       budgetPeriodStart: budget.startDate,
     );
@@ -52,7 +51,7 @@ class BudgetAlertService {
     await PushNotifications.instance.showBudgetAlert(
       id: _alertId(),
       title: AppNotification.titleFor(type),
-      message: AppNotification.messageFor(type),
+      message: message,
     );
 
     return type;

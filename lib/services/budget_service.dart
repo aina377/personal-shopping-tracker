@@ -92,6 +92,21 @@ class BudgetService {
     await batch.commit();
   }
 
+  /// Chooses which budget the dashboard, reports, shopping list check and
+  /// budget alerts follow. Only the selection changes; no budget is edited.
+  Future<void> setActiveBudget(Budget budget) {
+    return _firestore
+        .collection('users')
+        .doc(budget.studentId)
+        .collection('settings')
+        .doc('budget')
+        .set(<String, dynamic>{
+          'activeBudgetId': budget.id,
+          'activePeriod': budget.period.storageValue,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+  }
+
   Future<void> deleteBudget(Budget budget, {BudgetSettings? settings}) async {
     final batch = _firestore.batch();
     batch.delete(_firestore.collection('budgets').doc(budget.id));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/app_category.dart';
 import '../services/category_service.dart';
+import '../widgets/category_badge.dart';
 import 'admin_messages.dart';
 import 'admin_theme.dart';
 import 'category_icon_picker.dart';
@@ -20,6 +21,12 @@ Future<bool?> showCategoryFormSheet(
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    backgroundColor: adminBackground,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
     builder: (sheetContext) => _CategoryFormSheet(
       adminId: adminId,
       categoryService: categoryService,
@@ -47,6 +54,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _descriptionController;
+  late final TextEditingController _keywordsController;
   late String _selectedIcon;
 
   bool _saving = false;
@@ -65,6 +73,9 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
     _descriptionController = TextEditingController(
       text: category?.description ?? '',
     );
+    _keywordsController = TextEditingController(
+      text: category?.keywords.join(', ') ?? '',
+    );
     _selectedIcon = CategoryIcons.available.containsKey(category?.icon)
         ? category!.icon
         : CategoryIcons.fallbackName;
@@ -74,6 +85,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
   void dispose() {
     _nameController.dispose();
     _descriptionController.dispose();
+    _keywordsController.dispose();
     super.dispose();
   }
 
@@ -93,6 +105,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
           categoryName: _nameController.text,
           description: _descriptionController.text,
           icon: _selectedIcon,
+          keywords: Category.parseKeywords(_keywordsController.text),
         );
       } else {
         await widget.categoryService.createCategory(
@@ -100,6 +113,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
           categoryName: _nameController.text,
           description: _descriptionController.text,
           icon: _selectedIcon,
+          keywords: Category.parseKeywords(_keywordsController.text),
         );
       }
 
@@ -126,10 +140,10 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        24,
-        24,
-        24,
-        24 + MediaQuery.viewInsetsOf(context).bottom,
+        20,
+        0,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
       ),
       child: SingleChildScrollView(
         child: Form(
@@ -138,28 +152,26 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                _isEditing ? 'Update category' : 'Create category',
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
+              // The preview updates as the administrator types and picks an
+              // icon, so the result is visible before saving.
+              ListenableBuilder(
+                listenable: _nameController,
+                builder: (context, _) => _PreviewHeader(
+                  isEditing: _isEditing,
+                  name: _nameController.text.trim(),
+                  iconName: _selectedIcon,
                 ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Categories are shared by every student when an expense is '
-                'recorded.',
-                style: TextStyle(color: Colors.grey),
               ),
               const SizedBox(height: 20),
               TextFormField(
                 controller: _nameController,
                 enabled: !_saving,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                  labelText: 'Category name',
-                  prefixIcon: Icon(Icons.label_outline),
-                  border: OutlineInputBorder(),
+                textInputAction: TextInputAction.next,
+                decoration: adminFieldDecoration(
+                  label: 'Category name',
+                  icon: Icons.label_outline,
+                  hint: 'e.g. Pets',
                 ),
                 validator: (value) {
                   if ((value ?? '').trim().isEmpty) {
@@ -168,50 +180,95 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                   return null;
                 },
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _descriptionController,
                 enabled: !_saving,
                 minLines: 2,
                 maxLines: 4,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Description (optional)',
+                decoration: adminFieldDecoration(
+                  label: 'Description (optional)',
+                  icon: Icons.notes_outlined,
                   alignLabelWithHint: true,
-                  prefixIcon: Icon(Icons.notes_outlined),
-                  border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 20),
-              const Text('Icon', style: TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 10),
-              CategoryIconPicker(
-                selectedIcon: _selectedIcon,
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _keywordsController,
                 enabled: !_saving,
-                onIconSelected: (icon) => setState(() => _selectedIcon = icon),
+                minLines: 1,
+                maxLines: 3,
+                textInputAction: TextInputAction.newline,
+                decoration: adminFieldDecoration(
+                  label: 'Keywords (optional)',
+                  icon: Icons.auto_awesome_outlined,
+                  hint: 'e.g. cat food, litter, vet',
+                  alignLabelWithHint: true,
+                ).copyWith(
+                  helperText:
+                      'Separate with commas. A student typing one of these '
+                      'words gets this category suggested automatically. '
+                      'The category name is matched too.',
+                  helperMaxLines: 3,
+                ),
+              ),
+              const SizedBox(height: 22),
+              const Text(
+                'Choose an icon',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Students see this icon next to their expenses.',
+                style: TextStyle(color: Colors.grey, fontSize: 12.5),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: adminCardDecoration(radius: 18),
+                child: CategoryIconPicker(
+                  selectedIcon: _selectedIcon,
+                  enabled: !_saving,
+                  onIconSelected: (icon) =>
+                      setState(() => _selectedIcon = icon),
+                ),
               ),
               if (_errorMessage != null) ...[
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
                 _FormError(_errorMessage!),
               ],
               const SizedBox(height: 24),
               FilledButton.icon(
                 onPressed: _saving ? null : _save,
-                style: FilledButton.styleFrom(backgroundColor: adminGreen),
+                style: FilledButton.styleFrom(
+                  backgroundColor: adminGreen,
+                  minimumSize: const Size.fromHeight(54),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
                 icon: _saving
                     ? const SizedBox(
                         height: 20,
                         width: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
-                    : const Icon(Icons.save_outlined),
+                    : const Icon(Icons.check),
                 label: Text(
                   _saving
                       ? 'Saving...'
                       : (_isEditing ? 'Save changes' : 'Create category'),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               TextButton(
                 // Cancel closes the sheet without writing anything.
                 onPressed: _saving ? null : () => Navigator.of(context).pop(),
@@ -225,6 +282,57 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
   }
 }
 
+/// Title row with a live preview of the badge students will see.
+class _PreviewHeader extends StatelessWidget {
+  const _PreviewHeader({
+    required this.isEditing,
+    required this.name,
+    required this.iconName,
+  });
+
+  final bool isEditing;
+  final String name;
+  final String iconName;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        CategoryBadge(iconName: iconName, size: 64),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isEditing ? 'Update category' : 'New category',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: adminInk,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                name.isEmpty
+                    ? 'Shared by every student when they record an expense.'
+                    : name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: name.isEmpty ? Colors.grey : adminGreenDeep,
+                  fontWeight: name.isEmpty ? FontWeight.normal : FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _FormError extends StatelessWidget {
   const _FormError(this.message);
 
@@ -233,11 +341,11 @@ class _FormError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.red.shade50,
         border: Border.all(color: Colors.red.shade200),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         children: [

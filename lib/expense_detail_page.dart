@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
+import 'models/app_category.dart';
 import 'models/expense.dart';
+import 'utils/expense_format.dart';
+import 'widgets/category_badge.dart';
+
+export 'utils/expense_format.dart';
 
 const Color _primaryGreen = Color(0xFF547A65);
 
@@ -14,10 +19,15 @@ class ExpenseDetailPage extends StatelessWidget {
     required this.expense,
     required this.onEdit,
     required this.onDelete,
+    this.categoryIconName = CategoryIcons.fallbackName,
     super.key,
   });
 
   final Expense expense;
+
+  /// Icon name of the expense's category, looked up by the caller in the
+  /// catalogue the administrator maintains.
+  final String categoryIconName;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -52,13 +62,21 @@ class ExpenseDetailPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  expense.itemName,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
+                Row(
+                  children: [
+                    CategoryBadge(iconName: categoryIconName, size: 42),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        expense.itemName,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 Text(
@@ -81,7 +99,7 @@ class ExpenseDetailPage extends StatelessWidget {
           ),
           const SizedBox(height: 24),
           _DetailRow(
-            icon: Icons.category_outlined,
+            icon: CategoryIcons.resolve(categoryIconName),
             label: 'Category',
             value: expense.categoryName,
           ),
@@ -98,7 +116,8 @@ class ExpenseDetailPage extends StatelessWidget {
           _DetailRow(
             icon: Icons.schedule_outlined,
             label: 'Date and time',
-            value: formatExpenseDateTime(expense.dateTime),
+            value: formatExpenseDateTime(expense),
+            muted: !expense.hasTime,
           ),
           _DetailRow(
             icon: expense.source == ExpenseSource.receipt
@@ -173,15 +192,4 @@ class _DetailRow extends StatelessWidget {
       ),
     );
   }
-}
-
-String formatExpenseDate(DateTime date) {
-  return '${date.day.toString().padLeft(2, '0')}/'
-      '${date.month.toString().padLeft(2, '0')}/${date.year}';
-}
-
-String formatExpenseDateTime(DateTime date) {
-  final hour = date.hour.toString().padLeft(2, '0');
-  final minute = date.minute.toString().padLeft(2, '0');
-  return '${formatExpenseDate(date)} at $hour:$minute';
 }

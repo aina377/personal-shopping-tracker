@@ -46,6 +46,7 @@ class CategoryService {
     required String categoryName,
     required String description,
     required String icon,
+    List<String> keywords = const <String>[],
   }) async {
     final name = categoryName.trim();
     if (await _nameExists(name)) {
@@ -60,6 +61,7 @@ class CategoryService {
         categoryName: name,
         description: description.trim(),
         icon: icon,
+        keywords: keywords,
         createdAt: null,
         updatedAt: null,
       ).toCreateData(),
@@ -74,6 +76,7 @@ class CategoryService {
     required String categoryName,
     required String description,
     required String icon,
+    List<String> keywords = const <String>[],
   }) async {
     final name = categoryName.trim();
     if (await _nameExists(name, exceptCategoryId: categoryId)) {
@@ -89,6 +92,7 @@ class CategoryService {
             categoryName: name,
             description: description.trim(),
             icon: icon,
+            keywords: keywords,
             createdAt: null,
             updatedAt: null,
           ).toUpdateData(),

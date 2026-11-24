@@ -24,7 +24,7 @@ class ExpenseService {
         .snapshots()
         .map((snapshot) {
           final expenses = snapshot.docs.map(Expense.fromFirestore).toList()
-            ..sort((first, second) => second.dateTime.compareTo(first.dateTime));
+            ..sort(Expense.compareNewestFirst);
           return expenses;
         });
   }
@@ -35,10 +35,11 @@ class ExpenseService {
         .where('studentId', isEqualTo: studentId)
         .get();
     return snapshot.docs.map(Expense.fromFirestore).toList()
-      ..sort((first, second) => second.dateTime.compareTo(first.dateTime));
+      ..sort(Expense.compareNewestFirst);
   }
 
-  /// UCD006. The purchase date and time are captured automatically.
+  /// UCD006. The purchase date and time default to now; the student may
+  /// correct them, or clear the time ([hasTime] false).
   Future<String> createExpense({
     required String studentId,
     required Category category,
@@ -48,6 +49,7 @@ class ExpenseService {
     required String note,
     ExpenseSource source = ExpenseSource.manual,
     DateTime? dateTime,
+    bool hasTime = true,
   }) async {
     final document = _expenses.doc();
     await document.set(<String, dynamic>{
@@ -60,6 +62,7 @@ class ExpenseService {
         note: note,
         source: source,
         dateTime: dateTime ?? DateTime.now(),
+        hasTime: hasTime,
       ),
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -90,6 +93,9 @@ class ExpenseService {
           note: draft.note,
           source: ExpenseSource.receipt,
           dateTime: draft.dateTime ?? DateTime.now(),
+          // Without a detected or chosen date the current date and time are
+          // used, so the time is then known.
+          hasTime: draft.dateTime == null ? true : draft.hasTime,
         ),
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -99,7 +105,8 @@ class ExpenseService {
     return ids;
   }
 
-  /// UCD009. The original purchase date and time are kept.
+  /// UCD009. The original purchase date and time are kept unless the student
+  /// corrected them ([dateTime] and [hasTime]).
   Future<void> updateExpense({
     required Expense existingExpense,
     required Category category,
@@ -107,6 +114,8 @@ class ExpenseService {
     required double price,
     required int quantity,
     required String note,
+    DateTime? dateTime,
+    bool? hasTime,
   }) {
     return _expenses.doc(existingExpense.id).update(
       _expenseData(
@@ -117,7 +126,8 @@ class ExpenseService {
         quantity: quantity,
         note: note,
         source: existingExpense.source,
-        dateTime: existingExpense.dateTime,
+        dateTime: dateTime ?? existingExpense.dateTime,
+        hasTime: hasTime ?? existingExpense.hasTime,
       ),
     );
   }
@@ -149,7 +159,14 @@ class ExpenseService {
     required String note,
     required ExpenseSource source,
     required DateTime dateTime,
+    required bool hasTime,
   }) {
+    // Without a time only the day is meaningful, so it is stored at local
+    // midnight. That keeps budgets, filters and reports (which compare days)
+    // correct, and never invents a time of day.
+    final storedDateTime = hasTime
+        ? dateTime
+        : DateTime(dateTime.year, dateTime.month, dateTime.day);
     return <String, dynamic>{
       // Firebase Authentication UID is the canonical ownership field.
       'studentId': studentId,
@@ -159,7 +176,10 @@ class ExpenseService {
       'price': price,
       'quantity': quantity,
       'note': note.trim(),
-      'dateTime': Timestamp.fromDate(dateTime),
+      // Timestamp stores the instant in UTC; Timestamp.toDate() converts it
+      // back to the device's local time, so the wall-clock time is kept.
+      'dateTime': Timestamp.fromDate(storedDateTime),
+      'hasTime': hasTime,
       'source': source.storageValue,
       // Receipt images are read by OCR but never uploaded in this build.
       'receiptImageUrl': null,
@@ -177,6 +197,7 @@ class ReceiptExpenseDraft {
     required this.category,
     this.note = '',
     this.dateTime,
+    this.hasTime = true,
   });
 
   final String itemName;
@@ -188,4 +209,8 @@ class ReceiptExpenseDraft {
   /// Date read from the receipt. When the OCR could not detect one, the
   /// current date and time are used instead (SRS UCD007 alternative 2.2).
   final DateTime? dateTime;
+
+  /// False when the receipt gave a date but no time and the student did not
+  /// set one, so "Time not recorded" is shown instead of an invented time.
+  final bool hasTime;
 }

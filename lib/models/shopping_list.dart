@@ -26,10 +26,13 @@ int asFirestoreInt(Object? value, {required int fallback}) {
   return int.tryParse(value?.toString() ?? '') ?? fallback;
 }
 
+/// Always returns local wall-clock time. A string such as
+/// `2026-11-18T12:36:00Z` parses as UTC, so it is converted to local time here
+/// instead of showing the UTC hour on screen.
 DateTime? asFirestoreDate(Object? value) {
   if (value is Timestamp) return value.toDate();
-  if (value is DateTime) return value;
-  if (value is String) return DateTime.tryParse(value);
+  if (value is DateTime) return value.toLocal();
+  if (value is String) return DateTime.tryParse(value)?.toLocal();
   return null;
 }
 

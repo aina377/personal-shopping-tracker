@@ -65,9 +65,13 @@ class NotificationService {
   }
 
   /// Stores an alert with status "unread" (SDD 5.8.2.1).
+  ///
+  /// [message] is built by `BudgetSummary.statusMessage` from the real budget
+  /// figures, so the stored alert and the device notification read the same.
   Future<String> createAlert({
     required String studentId,
     required NotificationType type,
+    required String message,
     required String budgetId,
     required DateTime budgetPeriodStart,
   }) async {
@@ -75,7 +79,7 @@ class NotificationService {
     await document.set(<String, dynamic>{
       'studentId': studentId,
       'title': AppNotification.titleFor(type),
-      'message': AppNotification.messageFor(type),
+      'message': message,
       'type': type.storageValue,
       'status': NotificationStatus.unread.storageValue,
       'budgetId': budgetId,

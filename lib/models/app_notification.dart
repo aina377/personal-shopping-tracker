@@ -93,12 +93,4 @@ class AppNotification {
       NotificationType.exceeded => 'Budget Exceeded',
     };
   }
-
-  static String messageFor(NotificationType type) {
-    return switch (type) {
-      NotificationType.warning => 'Warning: You have used 80% of your budget.',
-      NotificationType.exceeded =>
-        'Budget Exceeded: You have exceeded your budget.',
-    };
-  }
 }

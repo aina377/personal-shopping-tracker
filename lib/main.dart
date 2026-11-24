@@ -16,13 +16,16 @@ import 'models/expense.dart';
 import 'models/user_profile.dart';
 import 'notifications/notification_bootstrap.dart';
 import 'services/budget_service.dart';
+import 'services/budget_summary.dart';
 import 'services/expense_service.dart';
 import 'services/notification_service.dart';
 import 'services/push_notification_service.dart';
+import 'widgets/category_badge.dart';
+import 'widgets/category_catalogue_builder.dart';
+import 'widgets/spending_status_info.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   // Registers the device notification implementation. Phase 1 ships a no-op,
@@ -60,8 +63,11 @@ class PersonalShoppingTrackerApp extends StatelessWidget {
       ),
       onGenerateRoute: AppRoutes.onGenerateRoute,
       home: AuthGate(
-        studentBuilder: (user, profile) =>
-            DashboardPage(key: ValueKey(user.uid), user: user, profile: profile),
+        studentBuilder: (user, profile) => DashboardPage(
+          key: ValueKey(user.uid),
+          user: user,
+          profile: profile,
+        ),
         adminBuilder: (user, profile) =>
             AdminDashboardPage(key: ValueKey(user.uid), profile: profile),
       ),
@@ -70,11 +76,7 @@ class PersonalShoppingTrackerApp extends StatelessWidget {
 }
 
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({
-    required this.user,
-    required this.profile,
-    super.key,
-  });
+  const DashboardPage({required this.user, required this.profile, super.key});
 
   final User user;
   final UserProfile profile;
@@ -108,47 +110,6 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  double _getPeriodSpending(List<Expense> expenses, Budget budget) {
-    return Expense.totalOf(
-      expenses.where((expense) => budget.isActiveOn(expense.dateTime)),
-    );
-  }
-
-  String _getBudgetStatus({
-    required double totalSpent,
-    required double budgetAmount,
-  }) {
-    if (totalSpent > budgetAmount) {
-      return 'Exceeded';
-    }
-
-    if (totalSpent / budgetAmount >= 0.8) {
-      return 'Warning';
-    }
-
-    return 'Safe';
-  }
-
-  Color _getBudgetStatusColor({
-    required double totalSpent,
-    required double budgetAmount,
-  }) {
-    final status = _getBudgetStatus(
-      totalSpent: totalSpent,
-      budgetAmount: budgetAmount,
-    );
-
-    if (status == 'Exceeded') {
-      return Colors.red;
-    }
-
-    if (status == 'Warning') {
-      return Colors.orange.shade800;
-    }
-
-    return primaryGreen;
-  }
-
   Future<void> _openAddExpense() async {
     final expense = await Navigator.push<Map<String, dynamic>>(
       context,
@@ -166,10 +127,8 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Future<void> _openRoute(String routeName, {Object? arguments}) {
-    return Navigator.of(context).pushNamed<void>(
-      routeName,
-      arguments: arguments ?? widget.user.uid,
-    );
+    return Navigator.of(context)
+        .pushNamed<void>(routeName, arguments: arguments ?? widget.user.uid);
   }
 
   Future<void> _openBudget() => _openRoute(AppRoutes.budget);
@@ -390,14 +349,24 @@ class _DashboardPageState extends State<DashboardPage> {
                       child: Center(child: Text('No expenses recorded yet.')),
                     )
                   else
-                    ...expenses.take(5).map((expense) {
-                      return _TransactionTile(
-                        itemName: expense.itemName,
-                        category: expense.categoryName,
-                        amount: expense.totalAmount,
-                        date: expense.dateTime,
-                      );
-                    }),
+                    // The same catalogue the administrator edits, so each
+                    // transaction shows its category's icon.
+                    CategoryCatalogueBuilder(
+                      builder: (context, catalogue) => Column(
+                        children: expenses.take(5).map((expense) {
+                          return _TransactionTile(
+                            itemName: expense.itemName,
+                            category: expense.categoryName,
+                            iconName: catalogue.iconNameFor(
+                              categoryId: expense.categoryId,
+                              categoryName: expense.categoryName,
+                            ),
+                            amount: expense.totalAmount,
+                            date: expense.dateTime,
+                          );
+                        }).toList(),
+                      ),
+                    ),
                   const SizedBox(height: 20),
                   const Center(
                     child: Text(
@@ -498,20 +467,13 @@ class _DashboardPageState extends State<DashboardPage> {
               );
             }
 
-            final totalSpent = _getPeriodSpending(expenses, budget);
-            final remainingBudget = budget.amount - totalSpent;
-            final spendingPercentage = (totalSpent / budget.amount).clamp(
-              0.0,
-              1.0,
-            );
-            final budgetStatus = _getBudgetStatus(
-              totalSpent: totalSpent,
-              budgetAmount: budget.amount,
-            );
-            final budgetStatusColor = _getBudgetStatusColor(
-              totalSpent: totalSpent,
-              budgetAmount: budget.amount,
-            );
+            // One shared calculation for the dashboard, the Budget page, the
+            // alerts and Check Purchase Budget.
+            final summary = BudgetSummary.of(budget, expenses);
+            final totalSpent = summary.totalSpent;
+            final remainingBudget = summary.remaining;
+            final budgetStatus = summary.status.label;
+            final budgetStatusColor = summary.statusColor;
 
             return Container(
               width: double.infinity,
@@ -551,16 +513,32 @@ class _DashboardPageState extends State<DashboardPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: LinearProgressIndicator(
-                      value: spendingPercentage,
-                      minHeight: 10,
-                      backgroundColor: Colors.white38,
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        Colors.white,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: LinearProgressIndicator(
+                            // Clamped at 100%; the text beside it shows the
+                            // real figure, for example "115% used".
+                            value: summary.progress,
+                            minHeight: 10,
+                            backgroundColor: Colors.white38,
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                              Colors.white,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '${summary.roundedPercentUsed}% used',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 20),
                   Row(
@@ -598,7 +576,24 @@ class _DashboardPageState extends State<DashboardPage> {
                           ),
                         ),
                       ),
+                      IconButton(
+                        tooltip: 'What does this status mean?',
+                        onPressed: () => showSpendingStatusInfo(context),
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(
+                          Icons.info_outline,
+                          color: Colors.white,
+                        ),
+                      ),
                     ],
+                  ),
+                  const SizedBox(height: 12),
+                  // The same sentence the Warning / Exceeded notification
+                  // uses. Safe shows it here only; it never creates a
+                  // notification.
+                  _BudgetStatusBanner(
+                    message: summary.statusMessage(budget.period),
+                    status: summary.status,
                   ),
                 ],
               ),
@@ -606,6 +601,48 @@ class _DashboardPageState extends State<DashboardPage> {
           },
         );
       },
+    );
+  }
+}
+
+/// One status sentence under the budget figures, with an icon and colour that
+/// match the status chip.
+class _BudgetStatusBanner extends StatelessWidget {
+  const _BudgetStatusBanner({required this.message, required this.status});
+
+  final String message;
+  final SpendingStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = spendingStatusColor(status);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border(left: BorderSide(color: color, width: 5)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(spendingStatusIcon(status), color: color, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: Color(0xFF1F2A24),
+                fontSize: 13.5,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -724,12 +761,16 @@ class _TransactionTile extends StatelessWidget {
   const _TransactionTile({
     required this.itemName,
     required this.category,
+    required this.iconName,
     required this.amount,
     required this.date,
   });
 
   final String itemName;
   final String category;
+
+  /// Icon name of the expense's category, from the shared catalogue.
+  final String iconName;
 
   /// Amount actually spent on the transaction (price x quantity).
   final double amount;
@@ -747,14 +788,7 @@ class _TransactionTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: lightGreen,
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: const Icon(Icons.shopping_bag_outlined, color: primaryGreen),
-          ),
+          CategoryBadge(iconName: iconName),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

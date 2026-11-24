@@ -152,6 +152,16 @@ const Map<String, List<String>> categoryKeywords = <String, List<String>>{
 /// Ties are resolved by the declaration order of [categoryKeywords], which
 /// follows `Category.defaults`.
 String? matchCategoryId(String itemName) {
+  return suggestCategoryId(itemName, categoryKeywords);
+}
+
+/// The same matching as [matchCategoryId], over any keyword [table] keyed by
+/// category ID. `CategoryCatalogue` builds a table that adds the keywords and
+/// names of categories the administrator created, so they are suggested too.
+///
+/// When several keywords match, the longest wins; ties go to the entry that
+/// comes first in [table].
+String? suggestCategoryId(String itemName, Map<String, List<String>> table) {
   final normalised = _normaliseForMatching(itemName);
   if (normalised.trim().isEmpty) return null;
 
@@ -163,7 +173,7 @@ String? matchCategoryId(String itemName) {
   String? bestCategoryId;
   var bestKeywordLength = 0;
 
-  for (final entry in categoryKeywords.entries) {
+  for (final entry in table.entries) {
     for (final keyword in entry.value) {
       if (keyword.length <= bestKeywordLength) continue;
       if (_matches(normalised, tokens, keyword)) {
@@ -191,6 +201,11 @@ bool _matches(String normalised, Set<String> tokens, String keyword) {
   }
   return normalised.contains(keyword);
 }
+
+/// A keyword written by an administrator, reduced to the form the matcher
+/// compares against (lower case, punctuation as single spaces). Empty when
+/// nothing usable is left.
+String normaliseKeyword(String value) => _normaliseForMatching(value).trim();
 
 /// Lower cases the name and reduces every non letter and non digit character
 /// to a single space, so punctuation in OCR output cannot hide a keyword.

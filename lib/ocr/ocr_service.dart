@@ -66,6 +66,7 @@ class ReceiptScanResult {
   const ReceiptScanResult({
     required this.items,
     required this.purchaseDate,
+    this.purchaseDateHasTime = false,
     this.adjustments = const <ReceiptAdjustment>[],
     this.totalPaid,
   });
@@ -87,6 +88,10 @@ class ReceiptScanResult {
   /// Null when the receipt date could not be detected; the caller then uses
   /// the current date and time (SRS UCD007 alternative 2.2).
   final DateTime? purchaseDate;
+
+  /// True when the receipt printed a time with [purchaseDate]. When false the
+  /// time is left empty ("Time not recorded") instead of being set to 00:00.
+  final bool purchaseDateHasTime;
 
   bool get isEmpty => items.isEmpty;
 }

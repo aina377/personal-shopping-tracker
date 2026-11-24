@@ -89,9 +89,11 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
     );
   }
 
+  final purchaseDate = findPurchaseDateDetail(lines);
   return ReceiptScanResult(
     items: List<ScannedItem>.unmodifiable(items),
-    purchaseDate: findPurchaseDate(lines),
+    purchaseDate: purchaseDate?.date,
+    purchaseDateHasTime: purchaseDate?.hasTime ?? false,
     adjustments: List<ReceiptAdjustment>.unmodifiable(adjustments),
     totalPaid: totalPaid,
   );
@@ -371,36 +373,122 @@ List<ScannedItem> _itemCandidates(List<String> lines) {
   return result;
 }
 
-/// Reads the first usable date out of [lines]. Supports `dd/mm/yyyy`,
-/// `dd-mm-yyyy`, `dd.mm.yyyy`, two digit years and `yyyy-mm-dd`. Returns null
-/// when no date was detected, and the caller then uses the current date and
-/// time (SRS UCD007 alternative 2.2).
-DateTime? findPurchaseDate(List<String> lines) {
-  for (final raw in lines) {
-    final line = _normaliseLine(raw);
+/// The purchase date read from a receipt, and whether a time was printed
+/// with it.
+class ReceiptPurchaseDate {
+  const ReceiptPurchaseDate({required this.date, required this.hasTime});
+
+  /// Midnight of the purchase day when [hasTime] is false.
+  final DateTime date;
+  final bool hasTime;
+}
+
+/// Labels that mean "when the purchase was made or paid". A date with one of
+/// these labels wins over any other date on the receipt.
+const List<String> _purchaseDateLabels = <String>[
+  'order paid date', 'paid date', 'date paid', 'paid on', 'paid at',
+  'payment date', 'payment time', 'paid time', 'purchase date',
+  'purchase time', 'order date', 'order time', 'order placed',
+  'transaction date', 'transaction time', 'txn date', 'trans date',
+  'tarikh pembelian', 'tarikh transaksi', 'tarikh bayaran', 'paid',
+];
+
+/// Labels for dates that are not the purchase: printing the receipt or
+/// invoice, shipping, delivery, completion and expiry. Used only when no
+/// purchase-labelled date exists, and only after an unlabelled date.
+const List<String> _otherDateLabels = <String>[
+  'receipt date', 'invoice date', 'print date', 'printed', 'issue date',
+  'issued', 'ship time', 'ship date', 'shipping time', 'shipping date',
+  'shipped', 'completed time', 'complete time', 'completion',
+  'completed', 'delivery', 'delivered', 'expiry', 'expiry date',
+  'expires', 'exp date', 'valid until', 'due date',
+];
+
+/// Reads the purchase date out of [lines]. Supports `dd/mm/yyyy`,
+/// `dd-mm-yyyy`, `dd.mm.yyyy`, two digit years and `yyyy-mm-dd`.
+///
+/// A receipt can print several dates, for example "Receipt Date: 02/06/2026"
+/// and "Order Paid Date: 28/05/2026". The dates are ranked by their label: a
+/// purchase or payment label ("Order Paid Date", "Payment Date", "Order Time",
+/// "Transaction Date", ...) wins; an unlabelled date comes next; a receipt,
+/// invoice, print, shipping, completion, delivery or expiry date comes last.
+/// Within one rank the first date wins, which is the old behaviour. The label
+/// may be on the same line as the date or on the line just above it. A date
+/// clearly in the future is rejected.
+///
+/// Returns null when no date was detected, and the caller then uses the
+/// current date and time (SRS UCD007 alternative 2.2).
+ReceiptPurchaseDate? findPurchaseDateDetail(List<String> lines) {
+  final normalised = lines.map(_normaliseLine).toList(growable: false);
+
+  ReceiptPurchaseDate? best;
+  var bestRank = -1;
+
+  for (var index = 0; index < normalised.length; index++) {
+    final line = normalised[index];
     if (line.isEmpty) continue;
 
-    final isoMatch = _isoDate.firstMatch(line);
-    if (isoMatch != null) {
-      final date = _buildDate(
-        year: int.parse(isoMatch.group(1)!),
-        month: int.parse(isoMatch.group(2)!),
-        day: int.parse(isoMatch.group(3)!),
-        time: _timeOfDay(line),
-      );
-      if (date != null) return date;
-    }
+    final found = _dateOnLine(line);
+    if (found == null) continue;
 
-    final localMatch = _dayFirstDate.firstMatch(line);
-    if (localMatch != null) {
-      final date = _buildDate(
-        year: _expandYear(int.parse(localMatch.group(3)!)),
-        month: int.parse(localMatch.group(2)!),
-        day: int.parse(localMatch.group(1)!),
-        time: _timeOfDay(line),
-      );
-      if (date != null) return date;
+    var label = line;
+    // "Order Paid Date" on one line and the date alone on the next. The line
+    // above only counts as a label when it does not carry a date of its own.
+    if (!_letter.hasMatch(line.replaceAll(_amPm, '')) &&
+        index > 0 &&
+        !_anyDate.hasMatch(normalised[index - 1])) {
+      label = '${normalised[index - 1]} $line';
     }
+    final rank = _dateLabelRank(label);
+    if (rank > bestRank) {
+      best = found;
+      bestRank = rank;
+      if (rank == 2) break;
+    }
+  }
+
+  return best;
+}
+
+/// The purchase date only, kept for existing callers. See
+/// [findPurchaseDateDetail].
+DateTime? findPurchaseDate(List<String> lines) =>
+    findPurchaseDateDetail(lines)?.date;
+
+/// 2 for a purchase or payment label, 0 for a receipt, shipping, delivery or
+/// expiry label, 1 otherwise.
+int _dateLabelRank(String line) {
+  final lower = ' ${line.toLowerCase()} ';
+  bool has(List<String> words) =>
+      words.any((word) => _containsWholeWord(lower, word));
+  if (has(_purchaseDateLabels)) return 2;
+  if (has(_otherDateLabels)) return 0;
+  return 1;
+}
+
+ReceiptPurchaseDate? _dateOnLine(String line) {
+  final time = _timeOfDay(line);
+
+  final isoMatch = _isoDate.firstMatch(line);
+  if (isoMatch != null) {
+    final date = _buildDate(
+      year: int.parse(isoMatch.group(1)!),
+      month: int.parse(isoMatch.group(2)!),
+      day: int.parse(isoMatch.group(3)!),
+      time: time,
+    );
+    if (date != null) return ReceiptPurchaseDate(date: date, hasTime: time != null);
+  }
+
+  final localMatch = _dayFirstDate.firstMatch(line);
+  if (localMatch != null) {
+    final date = _buildDate(
+      year: _expandYear(int.parse(localMatch.group(3)!)),
+      month: int.parse(localMatch.group(2)!),
+      day: int.parse(localMatch.group(1)!),
+      time: time,
+    );
+    if (date != null) return ReceiptPurchaseDate(date: date, hasTime: time != null);
   }
 
   return null;
@@ -620,13 +708,27 @@ int _expandYear(int year) {
   return year <= 79 ? 2000 + year : 1900 + year;
 }
 
+/// "AM" or "PM" after a clock time, for example "2:32 PM".
+final RegExp _amPm = RegExp(r'\b[ap]\.?\s?m\b\.?', caseSensitive: false);
+
 Duration? _timeOfDay(String line) {
   final match = _clockTime.firstMatch(line);
   if (match == null) return null;
-  return Duration(
-    hours: int.parse(match.group(1)!),
-    minutes: int.parse(match.group(2)!),
-  );
+  var hours = int.parse(match.group(1)!);
+  final minutes = int.parse(match.group(2)!);
+
+  // A 12-hour time: "2:32 PM" is 14:32 and "12:05 AM" is 00:05.
+  final suffix = RegExp(
+    r'^\s*([ap])\.?\s?m\b',
+    caseSensitive: false,
+  ).firstMatch(line.substring(match.end));
+  if (suffix != null && hours <= 12) {
+    final isPm = suffix.group(1)!.toLowerCase() == 'p';
+    if (isPm && hours < 12) hours += 12;
+    if (!isPm && hours == 12) hours = 0;
+  }
+
+  return Duration(hours: hours, minutes: minutes);
 }
 
 DateTime? _buildDate({

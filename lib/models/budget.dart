@@ -31,6 +31,10 @@ enum SpendingStatus {
 
   final String label;
 
+  /// Share of the budget at which Warning starts (80%). Read by the status
+  /// explanation shown to students, so the wording never drifts from the rule.
+  static const double warningRatio = 0.8;
+
   /// Warning is reached at 80% of the budget, Exceeded above 100%.
   static SpendingStatus evaluate({
     required double totalSpending,
@@ -38,7 +42,9 @@ enum SpendingStatus {
   }) {
     if (totalSpending > budgetAmount) return SpendingStatus.exceeded;
     if (budgetAmount <= 0) return SpendingStatus.safe;
-    if (totalSpending / budgetAmount >= 0.8) return SpendingStatus.warning;
+    if (totalSpending / budgetAmount >= warningRatio) {
+      return SpendingStatus.warning;
+    }
     return SpendingStatus.safe;
   }
 
@@ -176,8 +182,10 @@ class Budget {
 
   static DateTime _asDate(Object? value) {
     if (value is Timestamp) return value.toDate();
-    if (value is DateTime) return value;
-    if (value is String) return DateTime.tryParse(value) ?? DateTime(1970);
+    if (value is DateTime) return value.toLocal();
+    if (value is String) {
+      return DateTime.tryParse(value)?.toLocal() ?? DateTime(1970);
+    }
     return DateTime(1970);
   }
 }

@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'models/budget.dart';
 import 'models/budget_settings.dart';
+import 'models/expense.dart';
 import 'services/budget_service.dart';
+import 'services/budget_summary.dart';
+import 'services/expense_service.dart';
+import 'widgets/spending_status_info.dart';
 
 class BudgetPage extends StatefulWidget {
   const BudgetPage({required this.studentId, super.key});
@@ -15,12 +19,18 @@ class BudgetPage extends StatefulWidget {
 
 class _BudgetPageState extends State<BudgetPage> {
   final BudgetService _budgetService = BudgetService();
+  final ExpenseService _expenseService = ExpenseService();
   late final Stream<List<Budget>> _budgetsStream;
   late final Stream<BudgetSettings?> _budgetSettingsStream;
+
+  /// UCD016 View Budget needs the spending in the period, loaded the same way
+  /// as the dashboard.
+  late final Stream<List<Expense>> _expensesStream;
 
   @override
   void initState() {
     super.initState();
+    _expensesStream = _expenseService.watchStudentExpenses(widget.studentId);
     _budgetsStream = _budgetService.watchStudentBudgets(widget.studentId);
     _budgetSettingsStream = _budgetService.watchStudentBudgetSettings(
       widget.studentId,
@@ -259,6 +269,28 @@ class _BudgetPageState extends State<BudgetPage> {
     }
   }
 
+  Future<void> _showOnDashboard(Budget budget) async {
+    try {
+      await _budgetService.setActiveBudget(budget);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'The dashboard now shows your ${budget.period.label.toLowerCase()} budget.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to change the dashboard budget.\n$error'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -301,48 +333,71 @@ class _BudgetPageState extends State<BudgetPage> {
               }
 
               final settings = settingsSnapshot.data;
-              return ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              const Text(
-                'Current targets',
-                style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Set one active target at a time. Saving a weekly or monthly target explicitly selects it for the dashboard.',
-                style: TextStyle(color: Colors.grey),
-              ),
-              const SizedBox(height: 20),
-              if (activeBudgets.isEmpty)
-                _EmptyBudgetState(
-                  onSetBudget: () => _showBudgetEditor(
-                    budgets,
-                    settings: settings,
-                  ),
-                )
-              else
-                ...activeBudgets.map((budget) {
-                  return _BudgetTile(
-                    budget: budget,
-                    onEdit: () => _showBudgetEditor(
-                      budgets,
-                      settings: settings,
-                      initialPeriod: budget.period,
-                    ),
-                    onDelete: () => _deleteBudget(budget, settings),
+              // The budget selected for the dashboard (UCD016).
+              final selectedBudget = Budget.activeBudgetFor(
+                budgets,
+                now,
+                activeBudgetId: settings?.activeBudgetId,
+              );
+
+              return StreamBuilder<List<Expense>>(
+                stream: _expensesStream,
+                builder: (context, expenseSnapshot) {
+                  final expenses = expenseSnapshot.data;
+
+                  return ListView(
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      const Text(
+                        'Current targets',
+                        style: TextStyle(
+                          fontSize: 23,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'You can keep a weekly and a monthly target. Choose which one the dashboard shows with "Show on dashboard". Saving a target also selects it.',
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                      const SizedBox(height: 20),
+                      if (activeBudgets.isEmpty)
+                        _EmptyBudgetState(
+                          onSetBudget: () =>
+                              _showBudgetEditor(budgets, settings: settings),
+                        )
+                      else
+                        ...activeBudgets.map((budget) {
+                          void onEdit() => _showBudgetEditor(
+                            budgets,
+                            settings: settings,
+                            initialPeriod: budget.period,
+                          );
+                          void onDelete() => _deleteBudget(budget, settings);
+
+                          return _BudgetCard(
+                            budget: budget,
+                            summary: expenses == null
+                                ? null
+                                : BudgetSummary.of(budget, expenses),
+                            loadFailed: expenseSnapshot.hasError,
+                            now: now,
+                            isOnDashboard: budget.id == selectedBudget?.id,
+                            onShowOnDashboard: () => _showOnDashboard(budget),
+                            onEdit: onEdit,
+                            onDelete: onDelete,
+                          );
+                        }),
+                      const SizedBox(height: 18),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _showBudgetEditor(budgets, settings: settings),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Set or update a target'),
+                      ),
+                    ],
                   );
-                }),
-              const SizedBox(height: 18),
-              OutlinedButton.icon(
-                onPressed: () => _showBudgetEditor(
-                  budgets,
-                  settings: settings,
-                ),
-                icon: const Icon(Icons.add),
-                label: const Text('Set or update a target'),
-              ),
-            ],
+                },
               );
             },
           );
@@ -386,42 +441,237 @@ class _EmptyBudgetState extends StatelessWidget {
   }
 }
 
-class _BudgetTile extends StatelessWidget {
-  const _BudgetTile({
+/// UCD016 View Budget for one current target: progress, status, spent and
+/// left, percentage used and days left in the period. The target the dashboard
+/// follows is marked "On dashboard"; any other gets a "Show on dashboard"
+/// button so the student chooses which one the dashboard displays.
+class _BudgetCard extends StatelessWidget {
+  const _BudgetCard({
     required this.budget,
+    required this.summary,
+    required this.loadFailed,
+    required this.now,
+    required this.isOnDashboard,
+    required this.onShowOnDashboard,
     required this.onEdit,
     required this.onDelete,
   });
 
   final Budget budget;
+
+  /// Null while the expenses are still loading or failed to load.
+  final BudgetSummary? summary;
+  final bool loadFailed;
+  final DateTime now;
+  final bool isOnDashboard;
+  final VoidCallback onShowOnDashboard;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    final summary = this.summary;
+    final color = summary?.statusColor ?? Colors.grey;
+
+    return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      child: ListTile(
-        leading: const CircleAvatar(
-          child: Icon(Icons.account_balance_wallet_outlined),
-        ),
-        title: Text(
-          '${budget.period.label} - RM ${budget.amount.toStringAsFixed(2)}',
-        ),
-        subtitle: Text(
-          '${_formatDate(budget.startDate)} - ${_formatDate(budget.endDate)}',
-        ),
-        trailing: PopupMenuButton<String>(
-          onSelected: (value) {
-            if (value == 'edit') onEdit();
-            if (value == 'delete') onDelete();
-          },
-          itemBuilder: (context) => const [
-            PopupMenuItem(value: 'edit', child: Text('Edit')),
-            PopupMenuItem(value: 'delete', child: Text('Delete')),
-          ],
+      padding: const EdgeInsets.fromLTRB(18, 10, 6, 18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isOnDashboard
+              ? color.withValues(alpha: 0.45)
+              : const Color(0xFFE0E5DE),
+          width: 1.5,
         ),
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${budget.period.label} budget',
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              if (isOnDashboard)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2EEE5),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.check_circle,
+                        size: 14,
+                        color: Color(0xFF365744),
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'On dashboard',
+                        style: TextStyle(
+                          color: Color(0xFF365744),
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              _BudgetMenu(onEdit: onEdit, onDelete: onDelete),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  formatRinggit(budget.amount),
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${_formatDate(budget.startDate)} - '
+                  '${_formatDate(budget.endDate)}  ·  '
+                  '${budgetDaysLeftLabel(budget, now)}',
+                  style: const TextStyle(color: Colors.grey, fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                if (summary == null)
+                  Text(
+                    loadFailed
+                        ? 'Unable to load your spending for this period.'
+                        : 'Loading your spending...',
+                    style: const TextStyle(color: Colors.grey),
+                  )
+                else ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: LinearProgressIndicator(
+                            // Clamped at 100%; the text shows the real figure.
+                            value: summary.progress,
+                            minHeight: 10,
+                            color: color,
+                            backgroundColor: color.withValues(alpha: 0.15),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '${summary.roundedPercentUsed}% used',
+                        style: TextStyle(
+                          color: color,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    summary.isOverBudget
+                        ? '${formatRinggit(summary.totalSpent)} spent, '
+                              '${formatRinggit(-summary.remaining)} over'
+                        : '${formatRinggit(summary.totalSpent)} spent, '
+                              '${formatRinggit(summary.remaining)} left',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              spendingStatusIcon(summary.status),
+                              size: 16,
+                              color: color,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              summary.status.label,
+                              style: TextStyle(
+                                color: color,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'What does this status mean?',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => showSpendingStatusInfo(context),
+                        icon: const Icon(
+                          Icons.info_outline,
+                          size: 20,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (!isOnDashboard) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: onShowOnDashboard,
+                    icon: const Icon(Icons.dashboard_outlined, size: 18),
+                    label: const Text('Show on dashboard'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BudgetMenu extends StatelessWidget {
+  const _BudgetMenu({required this.onEdit, required this.onDelete});
+
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      onSelected: (value) {
+        if (value == 'edit') onEdit();
+        if (value == 'delete') onDelete();
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(value: 'edit', child: Text('Edit')),
+        PopupMenuItem(value: 'delete', child: Text('Delete')),
+      ],
     );
   }
 }

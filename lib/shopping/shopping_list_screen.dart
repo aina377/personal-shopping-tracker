@@ -8,8 +8,10 @@ import '../models/expense.dart';
 import '../models/shopping_list.dart';
 import '../ocr/ocr_service.dart';
 import '../services/budget_service.dart';
+import '../services/budget_summary.dart';
 import '../services/expense_service.dart';
 import '../services/shopping_list_service.dart';
+import 'purchase_check_result_card.dart';
 import 'shopping_item_editor.dart';
 import 'shopping_messages.dart';
 
@@ -408,7 +410,17 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'Set and select a current budget before checking a potential purchase.',
+                        'No active budget',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Set a weekly or monthly budget first. The check '
+                        'compares your planned items with the budget you '
+                        'have left in that period.',
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 16),
@@ -434,11 +446,11 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
 
-                final totalSpent = Expense.totalOf(
-                  expenseSnapshot.data!.where(
-                    (expense) => budget.isActiveOn(expense.dateTime),
-                  ),
-                );
+                // Same spending figure as the dashboard and the Budget page.
+                final totalSpent = BudgetSummary.of(
+                  budget,
+                  expenseSnapshot.data!,
+                ).totalSpent;
                 _activeBudget = budget;
                 _totalSpending = totalSpent;
 
@@ -451,7 +463,10 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                   children: [
-                    _BudgetCheckSummary(estimate: estimate),
+                    PurchaseCheckResultCard(
+                      estimate: estimate,
+                      budgetPeriod: budget.period,
+                    ),
                     const SizedBox(height: 24),
                     const Text(
                       'Shopping list',
@@ -513,65 +528,6 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
           },
         );
       },
-    );
-  }
-}
-
-class _BudgetCheckSummary extends StatelessWidget {
-  const _BudgetCheckSummary({required this.estimate});
-
-  final PurchaseBudgetEstimate estimate;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (estimate.status) {
-      SpendingStatus.safe => const Color(0xFF547A65),
-      SpendingStatus.warning => Colors.orange.shade800,
-      SpendingStatus.exceeded => Colors.red.shade700,
-    };
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${estimate.status.label} projected spending',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'Remaining now: RM ${(estimate.budgetAmount - estimate.totalSpending).toStringAsFixed(2)}',
-            style: const TextStyle(color: Colors.white),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Potential purchases: RM ${estimate.potentialTotal.toStringAsFixed(2)}',
-            style: const TextStyle(color: Colors.white),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Remaining after purchase: RM ${estimate.remainingBudget.toStringAsFixed(2)}',
-            style: const TextStyle(color: Colors.white),
-          ),
-          const Divider(color: Colors.white54, height: 24),
-          Text(
-            'Projected: RM ${estimate.projectedTotal.toStringAsFixed(2)} / RM ${estimate.budgetAmount.toStringAsFixed(2)}',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

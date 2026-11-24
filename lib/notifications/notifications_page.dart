@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/app_notification.dart';
 import '../services/notification_service.dart';
 import '../services/push_notification_service.dart';
+import '../utils/expense_format.dart';
 
 const Color _primaryGreen = Color(0xFF547A65);
 
@@ -335,7 +336,5 @@ String _formatTimestamp(DateTime? timestamp) {
 
   final String day = timestamp.day.toString().padLeft(2, '0');
   final String month = timestamp.month.toString().padLeft(2, '0');
-  final String hour = timestamp.hour.toString().padLeft(2, '0');
-  final String minute = timestamp.minute.toString().padLeft(2, '0');
-  return '$day/$month/${timestamp.year} $hour:$minute';
+  return '$day/$month/${timestamp.year} ${formatClockTime(timestamp)}';
 }

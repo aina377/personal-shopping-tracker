@@ -34,6 +34,7 @@ class Expense {
     required this.receiptImageUrl,
     required this.createdAt,
     required this.updatedAt,
+    this.hasTime = true,
   });
 
   final String id;
@@ -45,7 +46,15 @@ class Expense {
   final int quantity;
   final String categoryId;
   final String categoryName;
+  /// Purchase date, and the purchase time when [hasTime] is true. When the
+  /// time was not recorded, this holds midnight of the purchase day and the
+  /// time must not be shown (it is not "00:00").
   final DateTime dateTime;
+
+  /// False when the student or the receipt gave a date without a time.
+  /// Documents saved before this field existed always had a time, so a missing
+  /// field reads as true.
+  final bool hasTime;
   final ExpenseSource source;
   final String note;
 
@@ -77,6 +86,7 @@ class Expense {
               ?.toString() ??
           'Uncategorized',
       dateTime: _asDate(data['dateTime'] ?? data['date']),
+      hasTime: data['hasTime'] is bool ? data['hasTime'] as bool : true,
       source: ExpenseSource.fromStorageValue(data['source']),
       note: data['note']?.toString() ?? '',
       receiptImageUrl: data['receiptImageUrl']?.toString(),
@@ -95,11 +105,34 @@ class Expense {
     return int.tryParse(value?.toString() ?? '') ?? fallback;
   }
 
+  /// Always local wall-clock time. `Timestamp.toDate()` is already local; a
+  /// stored ISO string ending in `Z` parses as UTC and is converted here so its
+  /// hour is never shown in UTC.
   static DateTime _asDate(Object? value) {
     if (value is Timestamp) return value.toDate();
-    if (value is DateTime) return value;
-    if (value is String) return DateTime.tryParse(value) ?? DateTime(1970);
+    if (value is DateTime) return value.toLocal();
+    if (value is String) {
+      return DateTime.tryParse(value)?.toLocal() ?? DateTime(1970);
+    }
     return DateTime(1970);
+  }
+
+  /// The purchase day without its time, used by budgets, filters and reports
+  /// so they behave the same whether or not a time was recorded.
+  DateTime get purchaseDay =>
+      DateTime(dateTime.year, dateTime.month, dateTime.day);
+
+  /// Newest purchase first. An expense without a time is stored at midnight,
+  /// so it sorts after the timed expenses of the same day. Expenses with the
+  /// same date and time (typically several untimed ones on one day) fall back
+  /// to when they were saved, newest first, then to the document ID so the
+  /// order never changes between rebuilds.
+  static int compareNewestFirst(Expense first, Expense second) {
+    final byDate = second.dateTime.compareTo(first.dateTime);
+    if (byDate != 0) return byDate;
+    final bySaved = second.createdAt.compareTo(first.createdAt);
+    if (bySaved != 0) return bySaved;
+    return second.id.compareTo(first.id);
   }
 
   /// Total spent across a set of expenses, honouring quantity.

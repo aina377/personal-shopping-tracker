@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,8 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/app_category.dart';
+import '../models/category_catalogue.dart';
 import '../services/budget_alert_service.dart';
+import '../services/category_service.dart';
 import '../services/expense_service.dart';
+import '../widgets/category_badge.dart';
+import '../widgets/purchase_date_time_field.dart';
 import 'mlkit_ocr_service.dart';
 import 'ocr_service.dart';
 
@@ -40,19 +45,9 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       'Unable to save expense. Please try again.';
   static const String _successMessage = 'Receipt saved successfully!';
 
-  static final List<Category> _categories = Category.defaults
-      .map(
-        (seed) => Category(
-          categoryId: seed.id,
-          adminId: '',
-          categoryName: seed.name,
-          description: seed.description,
-          icon: seed.icon,
-          createdAt: null,
-          updatedAt: null,
-        ),
-      )
-      .toList(growable: false);
+  /// The catalogue the administrator maintains. Starts as the seeded defaults
+  /// and is replaced as soon as the stored catalogue has been read.
+  CategoryCatalogue _catalogue = CategoryCatalogue.defaults;
 
   final _formKey = GlobalKey<FormState>();
   final ImagePicker _imagePicker = ImagePicker();
@@ -63,10 +58,28 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
 
   _ScanStage _stage = _ScanStage.chooseSource;
   String? _imagePath;
-  DateTime? _detectedDate;
+
+  /// Purchase day and optional time for every reviewed line. Pre-filled from
+  /// the receipt; the student can correct either. A receipt with a date but
+  /// no time leaves [_purchaseTime] null ("Time not recorded"), never 00:00.
+  DateTime _purchaseDay = DateTime.now();
+  TimeOfDay? _purchaseTime;
+
+  /// Whether the receipt printed a date at all.
+  bool _dateDetected = false;
+
+  /// True once the student changed anything on the review screen, so leaving
+  /// it asks for confirmation first.
+  bool _edited = false;
   List<ReceiptAdjustment> _adjustments = const <ReceiptAdjustment>[];
   double? _totalPaid;
   bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadCategories());
+  }
 
   @override
   void dispose() {
@@ -75,6 +88,41 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
     }
     _ocrService.dispose();
     super.dispose();
+  }
+
+  /// Reads the categories the administrator maintains, so a category added by
+  /// the administrator can be chosen for a scanned line. Keeps the seeded
+  /// defaults when nothing is stored or Firestore cannot be reached.
+  Future<void> _loadCategories() async {
+    try {
+      final stored = await CategoryService().fetchCategories();
+      if (!mounted) return;
+      setState(() {
+        _catalogue = CategoryCatalogue.fromStored(stored);
+        _clearUnknownCategories();
+        _suggestMissingCategories();
+      });
+    } catch (_) {
+      // Keep the defaults.
+    }
+  }
+
+  /// A keyword suggestion can name a category the administrator has since
+  /// deleted. Such a line is left unselected for the student to choose.
+  void _clearUnknownCategories() {
+    for (final row in _rows) {
+      if (!_catalogue.contains(row.categoryId)) row.categoryId = null;
+    }
+  }
+
+  /// Fills every still-empty line from the catalogue the administrator
+  /// manages, so categories the administrator created are suggested too (the
+  /// receipt parser only knows the 13 defaults). A choice already made, by the
+  /// parser or the student, is kept.
+  void _suggestMissingCategories() {
+    for (final row in _rows) {
+      row.categoryId ??= _catalogue.suggest(row.nameController.text);
+    }
   }
 
   // ---------------------------------------------------------------- scanning
@@ -111,10 +159,20 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       final result = await _ocrService.parseReceipt(imagePath);
       if (!mounted) return;
       _replaceRows(result.items);
+      final detected = result.purchaseDate;
+      final now = DateTime.now();
       setState(() {
-        // A receipt without a readable date silently falls back to the current
-        // date and time when it is saved (SRS UCD007 alternative 2.2).
-        _detectedDate = result.purchaseDate;
+        // A receipt without a readable date falls back to the current date
+        // (SRS UCD007 alternative 2.2). No time is invented in either case:
+        // the time stays empty unless the receipt printed one or the student
+        // sets it.
+        _dateDetected = detected != null;
+        final day = detected ?? now;
+        _purchaseDay = DateTime(day.year, day.month, day.day);
+        _purchaseTime = detected != null && result.purchaseDateHasTime
+            ? TimeOfDay.fromDateTime(detected)
+            : null;
+        _edited = false;
         _adjustments = result.adjustments;
         _totalPaid = result.totalPaid;
         _stage = _ScanStage.review;
@@ -144,12 +202,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
     _rows
       ..clear()
       ..addAll(items.map(_ReceiptRow.fromScannedItem));
-  }
-
-  void _removeRow(int index) {
-    final row = _rows.removeAt(index);
-    row.dispose();
-    setState(() {});
+    _clearUnknownCategories();
+    _suggestMissingCategories();
   }
 
   void _restart() {
@@ -157,10 +211,52 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
     setState(() {
       _stage = _ScanStage.chooseSource;
       _imagePath = null;
-      _detectedDate = null;
+      _purchaseDay = DateTime.now();
+      _purchaseTime = null;
+      _dateDetected = false;
+      _edited = false;
       _adjustments = const <ReceiptAdjustment>[];
       _totalPaid = null;
     });
+  }
+
+  /// Asks before throwing away edits on the review screen. Returns true when
+  /// it is fine to discard the scanned data.
+  Future<bool> _confirmDiscard() async {
+    if (!_edited) return true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard scanned receipt?'),
+        content: const Text(
+          'You have changed the scanned items. Nothing will be saved.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep editing'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    return discard == true;
+  }
+
+  /// Cancel: discards the scanned data without saving anything and returns
+  /// to the previous screen.
+  Future<void> _cancelReview() async {
+    if (!await _confirmDiscard() || !mounted) return;
+    Navigator.of(context).pop(false);
+  }
+
+  Future<void> _scanAnother() async {
+    if (!await _confirmDiscard() || !mounted) return;
+    _restart();
   }
 
   // ------------------------------------------------------------------ saving
@@ -182,7 +278,11 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
             quantity: int.parse(row.quantityController.text.trim()),
             category: _categoryById(row.categoryId),
             note: row.noteController.text.trim(),
-            dateTime: _detectedDate,
+            dateTime: PurchaseDateTimeField.combine(
+              _purchaseDay,
+              _purchaseTime,
+            ),
+            hasTime: _purchaseTime != null,
           ),
         )
         .toList(growable: false);
@@ -212,10 +312,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   }
 
   Category _categoryById(String? categoryId) {
-    return _categories.firstWhere(
-      (category) => category.categoryId == categoryId,
-      orElse: () => Category.unknown,
-    );
+    return _catalogue.find(categoryId: categoryId) ?? Category.unknown;
   }
 
   void _showMessage(String message, {bool isError = false}) {
@@ -241,16 +338,25 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _background,
-      appBar: AppBar(
-        title: const Text(
-          'Scan Receipt',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+    // The system back button asks before discarding edited review data, the
+    // same as the Cancel button.
+    final guardReview = _stage == _ScanStage.review && _edited && !_isSaving;
+    return PopScope<bool>(
+      canPop: !guardReview,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _cancelReview();
+      },
+      child: Scaffold(
         backgroundColor: _background,
+        appBar: AppBar(
+          title: const Text(
+            'Scan Receipt',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: _background,
+        ),
+        body: SafeArea(child: _buildBody()),
       ),
-      body: SafeArea(child: _buildBody()),
     );
   }
 
@@ -387,6 +493,11 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
 
     return Form(
       key: _formKey,
+      // Any typed change or category choice counts as an edit.
+      onChanged: () {
+        // Rebuild once so the Back button guard switches on.
+        if (!_edited) setState(() => _edited = true);
+      },
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -398,8 +509,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Correct the name, price, quantity and category, and remove any '
-              'line that was read wrongly. ${_rows.length} '
+              'Check and correct the name, price, quantity and category of '
+              'each item, and the purchase date and time. ${_rows.length} '
               '${_rows.length == 1 ? 'item' : 'items'} found.',
               style: const TextStyle(color: Colors.grey, fontSize: 14),
             ),
@@ -417,17 +528,40 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                 ),
               ),
             const SizedBox(height: 18),
-            _InfoBanner(
-              text: _detectedDate == null
-                  ? 'No date was detected on the receipt, so the current date '
-                        'and time will be recorded.'
-                  : 'Receipt date detected: ${_formatDate(_detectedDate!)}.',
+            const Text(
+              'Purchase date and time',
+              style: TextStyle(fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 6),
+            Text(
+              _dateDetected
+                  ? _purchaseTime == null
+                        ? 'Date read from the receipt. No time was printed, '
+                              'so the time is off. Tap the clock icon to add '
+                              'one.'
+                        : 'Date and time read from the receipt.'
+                  : 'No date was detected on the receipt, so today is used. '
+                        'Change it if the purchase was on another day.',
+              style: const TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            PurchaseDateTimeField(
+              date: _purchaseDay,
+              time: _purchaseTime,
+              enabled: !_isSaving,
+              onDateChanged: (date) => setState(() {
+                _purchaseDay = date;
+                _edited = true;
+              }),
+              onTimeChanged: (time) => setState(() {
+                _purchaseTime = time;
+                _edited = true;
+              }),
+            ),
+            const SizedBox(height: 12),
             for (var index = 0; index < _rows.length; index++)
               Padding(
-                // The key keeps each form field bound to its own row when a
-                // wrongly extracted line is removed from the middle.
+                // The key keeps each form field bound to its own row.
                 key: ValueKey<int>(_rows[index].id),
                 padding: const EdgeInsets.only(bottom: 14),
                 child: _buildRowCard(index),
@@ -436,8 +570,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 24),
                 child: Text(
-                  'Every line was removed. Scan the receipt again or enter the '
-                  'expense manually.',
+                  'No items were read from this receipt. Scan it again or '
+                  'enter the expense manually.',
                   style: TextStyle(color: Colors.grey),
                 ),
               ),
@@ -482,7 +616,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
               width: double.infinity,
               height: 54,
               child: OutlinedButton.icon(
-                onPressed: _isSaving ? null : _restart,
+                onPressed: _isSaving ? null : _scanAnother,
                 icon: const Icon(Icons.document_scanner_outlined),
                 label: const Text(
                   'Scan Another Receipt',
@@ -494,6 +628,22 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: TextButton.icon(
+                onPressed: _isSaving ? null : _cancelReview,
+                icon: const Icon(Icons.close),
+                label: const Text(
+                  'Cancel',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.red.shade700,
                 ),
               ),
             ),
@@ -617,20 +767,12 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Item ${index + 1}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Remove this item',
-                onPressed: _isSaving ? null : () => _removeRow(index),
-                icon: Icon(Icons.delete_outline, color: Colors.red.shade600),
-              ),
-            ],
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              'Item ${index + 1}',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
           ),
           TextFormField(
             controller: row.nameController,
@@ -694,20 +836,32 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
           DropdownButtonFormField<String>(
             initialValue: row.categoryId,
             isExpanded: true,
-            decoration: _fieldDecoration(
-              label: 'Category',
-              icon: Icons.category_outlined,
-            ).copyWith(
-              helperText: row.categoryId == null
-                  ? 'Tiada padanan automatik. Sila pilih kategori.'
-                  : null,
-            ),
+            decoration:
+                _fieldDecoration(
+                  label: 'Category',
+                  icon: Icons.category_outlined,
+                ).copyWith(
+                  helperText: row.categoryId == null
+                      ? 'No automatic match. Please select a category.'
+                      : null,
+                ),
             hint: const Text('Select a category'),
-            items: _categories
+            items: _catalogue.categories
                 .map(
                   (category) => DropdownMenuItem<String>(
                     value: category.categoryId,
-                    child: Text(category.categoryName),
+                    child: Row(
+                      children: [
+                        CategoryBadge(iconName: category.icon, size: 28),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            category.categoryName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 )
                 .toList(),
@@ -748,12 +902,6 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       ),
     );
   }
-
-  static String _formatDate(DateTime date) {
-    final day = date.day.toString().padLeft(2, '0');
-    final month = date.month.toString().padLeft(2, '0');
-    return '$day/$month/${date.year}';
-  }
 }
 
 /// Shared quantity validation message (UCD006 and UCD007).
@@ -790,7 +938,7 @@ class _ReceiptRow {
 
   static int _nextId = 0;
 
-  /// Stable identity so the review list can be keyed while rows are removed.
+  /// Stable identity so each review card keeps its own form fields.
   final int id = _nextId++;
 
   final TextEditingController nameController;

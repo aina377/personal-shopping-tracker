@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 
 import 'add_expense_page.dart';
 import 'expense_detail_page.dart';
+import 'models/category_catalogue.dart';
 import 'models/expense.dart';
 import 'services/expense_service.dart';
+import 'widgets/category_badge.dart';
+import 'widgets/category_catalogue_builder.dart';
 
 const Color _primaryGreen = Color(0xFF547A65);
 
 /// UCD008 View Expense, with the date range and category filters from
-/// alternative course 1.3.
+/// alternative course 1.3 and a search by item name.
 class ExpenseListPage extends StatefulWidget {
   const ExpenseListPage({required this.studentId, super.key});
 
@@ -22,8 +25,13 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
   final ExpenseService _expenseService = ExpenseService();
   late final Stream<List<Expense>> _expensesStream;
 
+  final TextEditingController _searchController = TextEditingController();
+
   DateTimeRange? _dateRange;
   String? _categoryName;
+
+  /// Trimmed, lower-case search text. Empty means no search.
+  String _query = '';
 
   @override
   void initState() {
@@ -31,7 +39,14 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
     _expensesStream = _expenseService.watchStudentExpenses(widget.studentId);
   }
 
-  bool get _hasFilter => _dateRange != null || _categoryName != null;
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  bool get _hasFilter =>
+      _dateRange != null || _categoryName != null || _query.isNotEmpty;
 
   /// Filtering happens in memory on the student's own expenses, which are
   /// already streamed for the list. That keeps the query free of composite
@@ -55,6 +70,12 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
       }
 
       if (_categoryName != null && expense.categoryName != _categoryName) {
+        return false;
+      }
+
+      // Case-insensitive partial match on the item name.
+      if (_query.isNotEmpty &&
+          !expense.itemName.toLowerCase().contains(_query)) {
         return false;
       }
 
@@ -84,7 +105,10 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
     setState(() => _dateRange = picked);
   }
 
-  Future<void> _pickCategory(List<String> categories) async {
+  Future<void> _pickCategory(
+    List<String> categories,
+    CategoryCatalogue catalogue,
+  ) async {
     final selected = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
@@ -100,6 +124,10 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
             ),
             for (final category in categories)
               ListTile(
+                leading: CategoryBadge(
+                  iconName: catalogue.iconNameFor(categoryName: category),
+                  size: 40,
+                ),
                 title: Text(category),
                 trailing: _categoryName == category
                     ? const Icon(Icons.check, color: _primaryGreen)
@@ -116,10 +144,17 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
   }
 
   void _clearFilters() {
+    _searchController.clear();
     setState(() {
       _dateRange = null;
       _categoryName = null;
+      _query = '';
     });
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _query = '');
   }
 
   Future<void> _openExpenseEditor([Expense? expense]) async {
@@ -133,11 +168,12 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
     );
   }
 
-  void _openExpenseDetails(Expense expense) {
+  void _openExpenseDetails(Expense expense, String categoryIconName) {
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (context) => ExpenseDetailPage(
           expense: expense,
+          categoryIconName: categoryIconName,
           onEdit: () {
             Navigator.of(context).pop();
             _openExpenseEditor(expense);
@@ -192,6 +228,12 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
 
   @override
   Widget build(BuildContext context) {
+    // The same catalogue the administrator edits: a new or re-iconed category
+    // shows up here as soon as it is saved.
+    return CategoryCatalogueBuilder(builder: _buildScaffold);
+  }
+
+  Widget _buildScaffold(BuildContext context, CategoryCatalogue catalogue) {
     return Scaffold(
       appBar: AppBar(title: const Text('Expenses')),
       floatingActionButton: FloatingActionButton.extended(
@@ -222,12 +264,42 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
 
           return Column(
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: TextField(
+                  controller: _searchController,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (value) =>
+                      setState(() => _query = value.trim().toLowerCase()),
+                  decoration: InputDecoration(
+                    hintText: 'Search by item name',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            onPressed: _clearSearch,
+                            icon: const Icon(Icons.close),
+                          ),
+                    isDense: true,
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFFE0E5DE)),
+                    ),
+                  ),
+                ),
+              ),
               _FilterBar(
                 dateRange: _dateRange,
                 categoryName: _categoryName,
                 onPickDateRange: _pickDateRange,
                 onPickCategory: () =>
-                    _pickCategory(_usedCategories(allExpenses)),
+                    _pickCategory(_usedCategories(allExpenses), catalogue),
                 onClearDateRange: () => setState(() => _dateRange = null),
                 onClearCategory: () => setState(() => _categoryName = null),
               ),
@@ -255,7 +327,11 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
                 ),
               Expanded(
                 child: expenses.isEmpty
-                    ? const _ListMessage('No expenses match your filters.')
+                    ? _ListMessage(
+                        _query.isNotEmpty
+                            ? 'No expenses match your search.'
+                            : 'No expenses match your filters.',
+                      )
                     : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
                         itemCount: expenses.length,
@@ -263,9 +339,15 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
                             const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final expense = expenses[index];
+                          final iconName = catalogue.iconNameFor(
+                            categoryId: expense.categoryId,
+                            categoryName: expense.categoryName,
+                          );
                           return _ExpenseCard(
                             expense: expense,
-                            onTap: () => _openExpenseDetails(expense),
+                            categoryIconName: iconName,
+                            onTap: () =>
+                                _openExpenseDetails(expense, iconName),
                             onEdit: () => _openExpenseEditor(expense),
                             onDelete: () => _deleteExpense(expense),
                           );
@@ -343,12 +425,16 @@ class _FilterBar extends StatelessWidget {
 class _ExpenseCard extends StatelessWidget {
   const _ExpenseCard({
     required this.expense,
+    required this.categoryIconName,
     required this.onTap,
     required this.onEdit,
     required this.onDelete,
   });
 
   final Expense expense;
+
+  /// Icon name of the expense's category, from the shared catalogue.
+  final String categoryIconName;
   final VoidCallback onTap;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -357,16 +443,31 @@ class _ExpenseCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: ListTile(
-        leading: CircleAvatar(
-          child: Icon(
-            expense.source == ExpenseSource.receipt
-                ? Icons.receipt_long_outlined
-                : Icons.shopping_bag_outlined,
+        leading: CategoryBadge(iconName: categoryIconName),
+        title: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: expense.itemName),
+              // The expense's source used to be the avatar icon; a small
+              // receipt mark keeps that information next to the name.
+              if (expense.source == ExpenseSource.receipt)
+                const WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Padding(
+                    padding: EdgeInsets.only(left: 6),
+                    child: Icon(
+                      Icons.receipt_long_outlined,
+                      size: 15,
+                      color: Colors.grey,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
-        title: Text(expense.itemName),
+        isThreeLine: true,
         subtitle: Text(
-          '${expense.categoryName} - ${formatExpenseDate(expense.dateTime)}'
+          '${expense.categoryName}\n${formatExpenseDateTime(expense)}'
           '${expense.quantity > 1 ? ' - x${expense.quantity}' : ''}',
         ),
         trailing: Row(
