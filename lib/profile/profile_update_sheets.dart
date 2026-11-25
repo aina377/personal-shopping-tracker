@@ -5,6 +5,7 @@ import '../models/user_profile.dart';
 import '../auth/auth_service.dart';
 import '../services/profile_service.dart';
 import '../utils/username.dart';
+import '../widgets/password_strength.dart';
 import '../widgets/ui/ui.dart';
 
 /// UCD004 messages taken from the SRS.
@@ -152,6 +153,7 @@ class _EditNameSheetState extends State<_EditNameSheet> {
   @override
   Widget build(BuildContext context) {
     return _SheetLayout(
+      icon: Icons.badge_rounded,
       title: 'Edit name',
       subtitle: 'Your name is shown on your dashboard and your account page.',
       children: [
@@ -252,6 +254,7 @@ class _EditUsernameSheetState extends State<_EditUsernameSheet> {
     final hasUsername = widget.profile.username.isNotEmpty;
 
     return _SheetLayout(
+      icon: Icons.alternate_email_rounded,
       title: hasUsername ? 'Change username' : 'Set a username',
       subtitle:
           'You can log in with your username or your email address. Letters, '
@@ -345,6 +348,7 @@ class _SetPasswordSheetState extends State<_SetPasswordSheet> {
   @override
   Widget build(BuildContext context) {
     return _SheetLayout(
+      icon: Icons.password_rounded,
       title: 'Set a password',
       subtitle:
           'You signed in with Google. Choose a password to also log in with '
@@ -381,6 +385,7 @@ class _SetPasswordSheetState extends State<_SetPasswordSheet> {
                   return null;
                 },
               ),
+              PasswordStrengthMeter(controller: _passwordController),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _confirmController,
@@ -479,6 +484,7 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
   @override
   Widget build(BuildContext context) {
     return _SheetLayout(
+      icon: Icons.lock_reset_rounded,
       title: 'Change password',
       subtitle:
           'Confirm your current password first, then choose a new one of at '
@@ -531,6 +537,7 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
                   return null;
                 },
               ),
+              PasswordStrengthMeter(controller: _newPasswordController),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _confirmPasswordController,
@@ -569,49 +576,25 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
 
 class _SheetLayout extends StatelessWidget {
   const _SheetLayout({
+    required this.icon,
     required this.title,
     required this.subtitle,
     required this.children,
   });
 
+  final IconData icon;
   final String title;
   final String subtitle;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        24,
-        0,
-        24,
-        24 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            subtitle,
-            style: TextStyle(
-              color: AppColors.muted,
-              fontWeight: FontWeight.w500,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 20),
-          ...children,
-        ],
-      ),
+    return SheetBody(
+      children: [
+        SheetHeader(icon: icon, title: title, subtitle: subtitle),
+        const SizedBox(height: 18),
+        ...children,
+      ],
     );
   }
 }
@@ -633,11 +616,7 @@ class _ReadOnlyEmailNotice extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.lock_rounded,
-            size: 20,
-            color: AppColors.primaryDeep,
-          ),
+          Icon(Icons.lock_rounded, size: 20, color: AppColors.primaryDeep),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -702,16 +681,11 @@ class _SheetActions extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FilledButton.icon(
+        GradientButton(
+          label: saving ? savingLabel : saveLabel,
+          icon: Icons.check_circle_rounded,
+          busy: saving,
           onPressed: saving ? null : onSave,
-          icon: saving
-              ? const SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.save_outlined),
-          label: Text(saving ? savingLabel : saveLabel),
         ),
         const SizedBox(height: 8),
         // Cancel leaves everything unchanged (UCD004 alternative course).

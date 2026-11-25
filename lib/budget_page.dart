@@ -9,6 +9,11 @@ import 'services/expense_service.dart';
 import 'widgets/spending_status_info.dart';
 import 'widgets/ui/ui.dart';
 
+/// UCD015 Set Budget, UCD016 View Budget and UCD017 Update / Delete Budget.
+///
+/// The aurora hero shows the target the dashboard follows as a large ring;
+/// under it the weekly and the monthly target each have a slot, filled with
+/// the target's progress or with an invitation to add one.
 class BudgetPage extends StatefulWidget {
   const BudgetPage({
     required this.studentId,
@@ -87,8 +92,12 @@ class _BudgetPageState extends State<BudgetPage> {
               now: now,
               activeBudgetId: settings?.activeBudgetId,
             );
+            final suggestions = selectedPeriod == BudgetPeriod.weekly
+                ? const [50, 100, 150, 200]
+                : const [200, 300, 500, 800];
+            final typed = double.tryParse(amountController.text.trim());
 
-            return Padding(
+            return SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
                 24,
                 0,
@@ -101,84 +110,40 @@ class _BudgetPageState extends State<BudgetPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        const GradientIconTile(
-                          icon: Icons.savings_rounded,
-                          colors: AppColors.amber,
-                          size: 48,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                matchingBudget == null
-                                    ? 'Set a budget'
-                                    : 'Update budget',
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.5,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Your target applies to the current week or '
-                                'calendar month.',
-                                style: TextStyle(
-                                  color: AppColors.muted,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    SheetHeader(
+                      icon: Icons.savings_rounded,
+                      colors: AppColors.amber,
+                      title: matchingBudget == null
+                          ? 'Set a budget'
+                          : 'Update budget',
+                      subtitle:
+                          'Your target applies to the current week or calendar '
+                          'month.',
                     ),
                     const SizedBox(height: 22),
-                    Text(
-                      'Budget period',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.5,
-                        color: AppColors.inkSoft,
-                      ),
-                    ),
+                    const GroupLabel('Budget period'),
                     const SizedBox(height: 8),
-                    SegmentedButton<BudgetPeriod>(
-                      segments: [
-                        for (final period in BudgetPeriod.values)
-                          ButtonSegment<BudgetPeriod>(
-                            value: period,
-                            label: Text(period.label),
-                            icon: Icon(
-                              period == BudgetPeriod.weekly
-                                  ? Icons.view_week_rounded
-                                  : Icons.calendar_month_rounded,
-                            ),
-                          ),
-                      ],
-                      selected: {selectedPeriod},
-                      showSelectedIcon: false,
-                      onSelectionChanged: saving
-                          ? null
-                          : (selection) {
-                              final period = selection.first;
-                              final budget = _currentBudgetForPeriod(
-                                budgets,
-                                period: period,
-                                now: now,
-                                activeBudgetId: settings?.activeBudgetId,
-                              );
-                              setSheetState(() {
-                                selectedPeriod = period;
-                                amountController.text =
-                                    budget?.amount.toStringAsFixed(2) ?? '';
-                              });
-                            },
+                    SlidingSegmented<BudgetPeriod>(
+                      values: BudgetPeriod.values,
+                      selected: selectedPeriod,
+                      enabled: !saving,
+                      labelOf: (period) => period.label,
+                      iconOf: (period) => period == BudgetPeriod.weekly
+                          ? Icons.view_week_rounded
+                          : Icons.calendar_month_rounded,
+                      onChanged: (period) {
+                        final budget = _currentBudgetForPeriod(
+                          budgets,
+                          period: period,
+                          now: now,
+                          activeBudgetId: settings?.activeBudgetId,
+                        );
+                        setSheetState(() {
+                          selectedPeriod = period;
+                          amountController.text =
+                              budget?.amount.toStringAsFixed(2) ?? '';
+                        });
+                      },
                     ),
                     const SizedBox(height: 18),
                     TextFormField(
@@ -188,13 +153,17 @@ class _BudgetPageState extends State<BudgetPage> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
+                      onChanged: (_) => setSheetState(() {}),
                       style: const TextStyle(
-                        fontSize: 20,
+                        fontSize: 22,
                         fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
                       ),
                       decoration: InputDecoration(
                         labelText: 'Budget amount (RM)',
-                        prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                        prefixIcon: const Icon(
+                          Icons.account_balance_wallet_outlined,
+                        ),
                         prefixText: 'RM ',
                         fillColor: AppColors.surfaceAlt,
                       ),
@@ -207,22 +176,58 @@ class _BudgetPageState extends State<BudgetPage> {
                       },
                     ),
                     const SizedBox(height: 12),
-                    Row(
+                    // Quick amounts: one tap fills the field.
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        Icon(
-                          Icons.date_range_rounded,
-                          size: 16,
-                          color: AppColors.muted,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${_formatDate(periodRange.start)} - ${_formatDate(periodRange.end)}',
-                          style: TextStyle(
-                            color: AppColors.muted,
-                            fontWeight: FontWeight.w600,
+                        for (final amount in suggestions)
+                          _AmountChip(
+                            amount: amount,
+                            selected: typed == amount.toDouble(),
+                            onTap: saving
+                                ? null
+                                : () => setSheetState(
+                                    () => amountController.text = amount
+                                        .toDouble()
+                                        .toStringAsFixed(2),
+                                  ),
                           ),
-                        ),
                       ],
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySoft.withValues(
+                          alpha: AppColors.isDark ? 0.55 : 0.8,
+                        ),
+                        borderRadius: BorderRadius.circular(AppRadii.sm),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.date_range_rounded,
+                            size: 18,
+                            color: AppColors.primaryDeep,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Covers ${_formatDate(periodRange.start)} - '
+                              '${_formatDate(periodRange.end)}',
+                              style: TextStyle(
+                                color: AppColors.inkSoft,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 22),
                     GradientButton(
@@ -290,32 +295,15 @@ class _BudgetPageState extends State<BudgetPage> {
   Future<void> _deleteBudget(Budget budget, BudgetSettings? settings) async {
     final shouldDelete = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        icon: const GradientIconTile(
-          icon: Icons.delete_outline_rounded,
-          colors: AppColors.rose,
-          size: 56,
-          circle: true,
-        ),
-        title: const Text('Delete budget?'),
-        content: Text(
-          'This removes the ${budget.period.label.toLowerCase()} target for its current period. Expenses are not deleted.',
-          textAlign: TextAlign.center,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              minimumSize: const Size(96, 46),
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
+      builder: (context) => AppDialog(
+        icon: Icons.delete_outline_rounded,
+        danger: true,
+        title: 'Delete budget?',
+        message:
+            'This removes the ${budget.period.label.toLowerCase()} target for '
+            'its current period. Expenses are not deleted.',
+        confirmLabel: 'Delete',
+        onConfirm: () => Navigator.pop(context, true),
       ),
     );
 
@@ -353,125 +341,194 @@ class _BudgetPageState extends State<BudgetPage> {
     }
   }
 
+  Widget _page({
+    Widget? hero,
+    Widget? trailing,
+    required List<Widget> slivers,
+  }) {
+    return AuroraScrollPage(
+      title: 'Budget',
+      overline: 'Targets',
+      trailing: trailing,
+      hero: hero,
+      slivers: slivers,
+    );
+  }
+
+  Widget _message(Widget child) => _page(
+    slivers: [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 40),
+          child: Center(child: child),
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const AppPageTitle('Budget', overline: 'Targets')),
-      body: StreamBuilder<List<Budget>>(
-        stream: _budgetsStream,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return _LoadError('Unable to load budgets.\n\n${snapshot.error}');
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
+    return StreamBuilder<List<Budget>>(
+      stream: _budgetsStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _message(
+            _LoadError('Unable to load budgets.\n\n${snapshot.error}'),
+          );
+        }
+        if (!snapshot.hasData) {
+          return _message(const CircularProgressIndicator());
+        }
 
-          final budgets = snapshot.data!;
-          final now = DateTime.now();
-          final activeBudgets = budgets
-              .where((budget) => budget.isActiveOn(now))
-              .toList();
+        final budgets = snapshot.data!;
+        final now = DateTime.now();
+        final activeBudgets = budgets
+            .where((budget) => budget.isActiveOn(now))
+            .toList();
 
-          return StreamBuilder<BudgetSettings?>(
-            stream: _budgetSettingsStream,
-            builder: (context, settingsSnapshot) {
-              if (settingsSnapshot.hasError) {
-                return _LoadError(
-                  'Unable to load the active budget selection.\n\n${settingsSnapshot.error}',
-                );
-              }
-              if (settingsSnapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
-              }
-
-              final settings = settingsSnapshot.data;
-              // The budget selected for the dashboard (UCD016).
-              final selectedBudget = Budget.activeBudgetFor(
-                budgets,
-                now,
-                activeBudgetId: settings?.activeBudgetId,
+        return StreamBuilder<BudgetSettings?>(
+          stream: _budgetSettingsStream,
+          builder: (context, settingsSnapshot) {
+            if (settingsSnapshot.hasError) {
+              return _message(
+                _LoadError(
+                  'Unable to load the active budget selection.\n\n'
+                  '${settingsSnapshot.error}',
+                ),
               );
+            }
+            if (settingsSnapshot.connectionState == ConnectionState.waiting) {
+              return _message(const CircularProgressIndicator());
+            }
 
-              return StreamBuilder<List<Expense>>(
-                stream: _expensesStream,
-                builder: (context, expenseSnapshot) {
-                  final expenses = expenseSnapshot.data;
+            final settings = settingsSnapshot.data;
+            // The budget selected for the dashboard (UCD016).
+            final selectedBudget = Budget.activeBudgetFor(
+              budgets,
+              now,
+              activeBudgetId: settings?.activeBudgetId,
+            );
 
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-                    children: [
-                      const FadeSlideIn(
-                        child: SectionHeader(
-                          'Current targets',
-                          subtitle:
-                              'You can keep a weekly and a monthly target. '
-                              'Choose which one the dashboard shows with '
-                              '"Show on dashboard". Saving a target also '
-                              'selects it.',
-                        ),
+            return StreamBuilder<List<Expense>>(
+              stream: _expensesStream,
+              builder: (context, expenseSnapshot) {
+                final expenses = expenseSnapshot.data;
+                BudgetSummary? summaryOf(Budget budget) => expenses == null
+                    ? null
+                    : BudgetSummary.of(budget, expenses);
+                void openEditor([BudgetPeriod? period]) => _showBudgetEditor(
+                  budgets,
+                  settings: settings,
+                  initialPeriod:
+                      period ?? selectedBudget?.period ?? BudgetPeriod.monthly,
+                );
+
+                final slots = <Widget>[];
+                for (final period in BudgetPeriod.values) {
+                  final targets = activeBudgets
+                      .where((budget) => budget.period == period)
+                      .toList();
+                  if (targets.isEmpty) {
+                    slots.add(
+                      _AddTargetCard(
+                        period: period,
+                        onTap: () => openEditor(period),
                       ),
-                      const SizedBox(height: 18),
-                      if (activeBudgets.isEmpty)
+                    );
+                  }
+                  for (final budget in targets) {
+                    slots.add(
+                      _TargetCard(
+                        budget: budget,
+                        summary: summaryOf(budget),
+                        loadFailed: expenseSnapshot.hasError,
+                        now: now,
+                        isOnDashboard: budget.id == selectedBudget?.id,
+                        onShowOnDashboard: () => _showOnDashboard(budget),
+                        onEdit: () => openEditor(budget.period),
+                        onDelete: () => _deleteBudget(budget, settings),
+                      ),
+                    );
+                  }
+                }
+
+                return _page(
+                  trailing: GlassIconButton(
+                    icon: Icons.add_rounded,
+                    tooltip: 'Set or update a target',
+                    size: 42,
+                    onPressed: openEditor,
+                  ),
+                  hero: FadeSlideIn(
+                    delay: const Duration(milliseconds: 60),
+                    child: _BudgetHero(
+                      budget: selectedBudget,
+                      summary: selectedBudget == null
+                          ? null
+                          : summaryOf(selectedBudget),
+                      loadFailed: expenseSnapshot.hasError,
+                      now: now,
+                      onSetBudget: openEditor,
+                    ),
+                  ),
+                  slivers: [
+                    SliverList.list(
+                      children: [
                         FadeSlideIn(
-                          delay: const Duration(milliseconds: 80),
-                          child: _EmptyBudgetState(
-                            onSetBudget: () =>
-                                _showBudgetEditor(budgets, settings: settings),
-                          ),
-                        )
-                      else
-                        for (
-                          var index = 0;
-                          index < activeBudgets.length;
-                          index++
-                        )
-                          FadeSlideIn(
-                            delay: Duration(milliseconds: 80 + index * 90),
-                            child: _BudgetCard(
-                              budget: activeBudgets[index],
-                              summary: expenses == null
-                                  ? null
-                                  : BudgetSummary.of(
-                                      activeBudgets[index],
-                                      expenses,
-                                    ),
-                              loadFailed: expenseSnapshot.hasError,
-                              now: now,
-                              isOnDashboard:
-                                  activeBudgets[index].id == selectedBudget?.id,
-                              onShowOnDashboard: () =>
-                                  _showOnDashboard(activeBudgets[index]),
-                              onEdit: () => _showBudgetEditor(
-                                budgets,
-                                settings: settings,
-                                initialPeriod: activeBudgets[index].period,
+                          delay: const Duration(milliseconds: 120),
+                          child: GroupLabel(
+                            'Your targets',
+                            trailing: Text(
+                              '${activeBudgets.length} of 2 set',
+                              style: TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
                               ),
-                              onDelete: () =>
-                                  _deleteBudget(activeBudgets[index], settings),
                             ),
                           ),
-                      const SizedBox(height: 8),
-                      FadeSlideIn(
-                        delay: const Duration(milliseconds: 260),
-                        child: OutlinedButton.icon(
-                          onPressed: () =>
-                              _showBudgetEditor(budgets, settings: settings),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(54),
-                          ),
-                          icon: const Icon(Icons.add_circle_outline_rounded),
-                          label: const Text('Set or update a target'),
                         ),
-                      ),
-                    ],
-                  );
-                },
-              );
-            },
-          );
-        },
-      ),
+                        const SizedBox(height: 6),
+                        FadeSlideIn(
+                          delay: const Duration(milliseconds: 140),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: Text(
+                              'Keep a weekly and a monthly target. The one '
+                              'marked "On dashboard" is shown on your home '
+                              'screen; saving a target also selects it.',
+                              style: TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12.5,
+                                height: 1.4,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        for (var index = 0; index < slots.length; index++)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: FadeSlideIn(
+                              delay: Duration(milliseconds: 180 + index * 80),
+                              child: slots[index],
+                            ),
+                          ),
+                        const SizedBox(height: 12),
+                        FadeSlideIn(
+                          delay: const Duration(milliseconds: 360),
+                          child: const _StatusGuideCard(),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 }
@@ -483,50 +540,249 @@ class _LoadError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        child: EmptyState(
-          icon: Icons.cloud_off_rounded,
-          title: 'Something went wrong',
-          message: message,
-          colors: AppColors.rose,
-        ),
-      ),
+    return EmptyState(
+      icon: Icons.cloud_off_rounded,
+      title: 'Something went wrong',
+      message: message,
+      colors: AppColors.rose,
     );
   }
 }
 
-class _EmptyBudgetState extends StatelessWidget {
-  const _EmptyBudgetState({required this.onSetBudget});
+// --------------------------------------------------------------------- hero
 
+/// The target the dashboard follows, as a large glowing ring with its key
+/// figures; or an invitation to set one.
+class _BudgetHero extends StatelessWidget {
+  const _BudgetHero({
+    required this.budget,
+    required this.summary,
+    required this.loadFailed,
+    required this.now,
+    required this.onSetBudget,
+  });
+
+  final Budget? budget;
+  final BudgetSummary? summary;
+  final bool loadFailed;
+  final DateTime now;
   final VoidCallback onSetBudget;
 
   @override
   Widget build(BuildContext context) {
-    return SoftCard(
-      padding: EdgeInsets.zero,
-      child: EmptyState(
-        icon: Icons.savings_rounded,
-        colors: AppColors.amber,
-        title: 'No current budget target',
-        message: 'Set a weekly or monthly target to monitor your spending.',
-        compact: true,
-        action: FilledButton.icon(
-          onPressed: onSetBudget,
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Set budget'),
+    final budget = this.budget;
+    if (budget == null) {
+      return GlassCard(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                GradientIconTile(
+                  icon: Icons.savings_rounded,
+                  colors: [AppColors.spark, AppColors.lilac],
+                  size: 46,
+                ),
+                SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'No budget yet',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Set a weekly or monthly target and this ring will show how much '
+              'of it you have used.',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.78),
+                fontSize: 13.5,
+                height: 1.45,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 16),
+            HeroPillButton(label: 'Set budget', onPressed: onSetBudget),
+          ],
         ),
-      ),
+      );
+    }
+
+    final summary = this.summary;
+    final status = summary?.status;
+    const ringSize = 176.0;
+
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.dashboard_rounded,
+                size: 13,
+                color: AppColors.spark,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${budget.period.label} budget · on dashboard'.toUpperCase(),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        // Tilts towards the finger while touched.
+        TiltOnTouch(
+          borderRadius: BorderRadius.circular(ringSize / 2),
+          child: BudgetRing(
+            progress: summary?.progress ?? 0,
+            size: ringSize,
+            strokeWidth: 15,
+            colors: status == null
+                ? const [AppColors.lilac, AppColors.spark]
+                : spendingStatusHeroGradient(status),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  summary == null ? '--' : '${summary.roundedPercentUsed}%',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 38,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.4,
+                  ),
+                ),
+                Text(
+                  'used',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        if (summary == null)
+          Text(
+            loadFailed
+                ? 'Unable to load your spending for this period.'
+                : 'Loading your spending...',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.75),
+              fontWeight: FontWeight.w600,
+            ),
+          )
+        else ...[
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: formatRinggit(summary.totalSpent),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                TextSpan(
+                  text: ' spent of ${formatRinggit(budget.amount)}',
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
+                ),
+              ],
+            ),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              StatusPill(
+                label: summary.status.label,
+                color: spendingStatusColor(summary.status),
+                icon: spendingStatusIcon(summary.status),
+                solid: true,
+                dense: true,
+              ),
+              SizedBox(
+                width: 34,
+                height: 34,
+                child: IconButton(
+                  tooltip: 'What does this status mean?',
+                  padding: EdgeInsets.zero,
+                  onPressed: () => showSpendingStatusInfo(context),
+                  icon: Icon(
+                    Icons.info_outline_rounded,
+                    size: 19,
+                    color: Colors.white.withValues(alpha: 0.75),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 18),
+        GlassFactStrip(
+          facts: [
+            GlassFact(
+              icon: summary != null && summary.isOverBudget
+                  ? Icons.trending_up_rounded
+                  : Icons.account_balance_wallet_rounded,
+              label: summary != null && summary.isOverBudget
+                  ? 'Over budget'
+                  : 'Left to spend',
+              value: summary == null
+                  ? '--'
+                  : formatRinggit(summary.remaining.abs()),
+            ),
+            GlassFact(
+              icon: Icons.hourglass_bottom_rounded,
+              label: 'This period',
+              value: budgetDaysLeftLabel(budget, now),
+            ),
+            GlassFact(
+              icon: Icons.date_range_rounded,
+              label: budget.period.label,
+              value: _formatShortRange(budget.startDate, budget.endDate),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
 
+// --------------------------------------------------------------------- body
+
 /// UCD016 View Budget for one current target: progress, status, spent and
 /// left, percentage used and days left in the period. The target the dashboard
-/// follows is marked "On dashboard"; any other gets a "Show on dashboard"
-/// button so the student chooses which one the dashboard displays.
-class _BudgetCard extends StatelessWidget {
-  const _BudgetCard({
+/// follows says so; any other offers "Show on dashboard", so the student
+/// chooses which one the dashboard displays.
+class _TargetCard extends StatelessWidget {
+  const _TargetCard({
     required this.budget,
     required this.summary,
     required this.loadFailed,
@@ -551,344 +807,474 @@ class _BudgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final summary = this.summary;
-    final color = summary?.statusColor ?? AppColors.muted;
     final weekly = budget.period == BudgetPeriod.weekly;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: SoftCard(
-        padding: const EdgeInsets.fromLTRB(18, 16, 6, 18),
-        borderColor: isOnDashboard
-            ? color.withValues(alpha: 0.4)
-            : AppColors.border,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return SoftCard(
+      padding: const EdgeInsets.all(16),
+      borderColor: isOnDashboard
+          ? AppColors.primary.withValues(alpha: 0.55)
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              GradientIconTile(
+                icon: weekly
+                    ? Icons.view_week_rounded
+                    : Icons.calendar_month_rounded,
+                colors: weekly ? AppColors.sky : AppColors.violet,
+                size: 44,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${budget.period.label} budget',
+                      style: TextStyle(
+                        color: AppColors.ink,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _formatRange(budget.startDate, budget.endDate),
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _RoundAction(
+                icon: Icons.edit_rounded,
+                tooltip: 'Edit ${budget.period.label.toLowerCase()} budget',
+                onTap: onEdit,
+              ),
+              const SizedBox(width: 8),
+              _RoundAction(
+                icon: Icons.delete_outline_rounded,
+                tooltip: 'Delete ${budget.period.label.toLowerCase()} budget',
+                onTap: onDelete,
+                danger: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          if (summary == null)
+            Text(
+              loadFailed
+                  ? 'Unable to load your spending for this period.'
+                  : 'Loading your spending...',
+              style: TextStyle(color: AppColors.muted),
+            )
+          else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: formatRinggit(summary.totalSpent),
+                          style: TextStyle(
+                            color: AppColors.ink,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.8,
+                          ),
+                        ),
+                        TextSpan(
+                          text: '  of ${formatRinggit(budget.amount)}',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${summary.roundedPercentUsed}%',
+                      style: TextStyle(
+                        color: summary.statusColor,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      summary.isOverBudget
+                          ? '${formatRinggit(-summary.remaining)} over'
+                          : '${formatRinggit(summary.remaining)} left',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            GradientProgressBar(
+              value: summary.progress,
+              height: 10,
+              colors: spendingStatusGradient(summary.status),
+            ),
+            const SizedBox(height: 12),
             Row(
               children: [
-                GradientIconTile(
-                  icon: weekly
-                      ? Icons.view_week_rounded
-                      : Icons.calendar_month_rounded,
-                  colors: weekly ? AppColors.sky : AppColors.violet,
-                  size: 44,
+                StatusPill(
+                  label: summary.status.label,
+                  color: summary.statusColor,
+                  icon: spendingStatusIcon(summary.status),
+                  dense: true,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${budget.period.label} budget',
-                        style: const TextStyle(
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _formatRange(budget.startDate, budget.endDate),
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                const Spacer(),
+                Icon(
+                  Icons.hourglass_bottom_rounded,
+                  size: 14,
+                  color: AppColors.muted,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  budgetDaysLeftLabel(budget, now),
+                  style: TextStyle(
+                    color: AppColors.inkSoft,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                if (isOnDashboard)
-                  StatusPill(
-                    label: 'On dashboard',
-                    color: AppColors.primaryDeep,
-                    icon: Icons.check_circle_rounded,
-                    dense: true,
-                  ),
-                _BudgetMenu(onEdit: onEdit, onDelete: onDelete),
               ],
-            ),
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Target',
-                              style: TextStyle(
-                                color: AppColors.muted,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              formatRinggit(budget.amount),
-                              style: const TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -1,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.hourglass_bottom_rounded,
-                                  size: 14,
-                                  color: AppColors.muted,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  budgetDaysLeftLabel(budget, now),
-                                  style: TextStyle(
-                                    color: AppColors.inkSoft,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (summary != null)
-                        BudgetRing(
-                          // Clamped at 100%; the label shows the real figure.
-                          progress: summary.progress,
-                          size: 92,
-                          strokeWidth: 9,
-                          colors: spendingStatusGradient(summary.status),
-                          trackColor: color.withValues(alpha: 0.12),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '${summary.roundedPercentUsed}%',
-                                style: TextStyle(
-                                  color: color,
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.5,
-                                ),
-                              ),
-                              Text(
-                                'used',
-                                style: TextStyle(
-                                  color: AppColors.muted,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  if (summary == null)
-                    Text(
-                      loadFailed
-                          ? 'Unable to load your spending for this period.'
-                          : 'Loading your spending...',
-                      style: TextStyle(color: AppColors.muted),
-                    )
-                  else ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _MiniStat(
-                            label: 'Spent',
-                            value: formatRinggit(summary.totalSpent),
-                            icon: Icons.shopping_bag_rounded,
-                            color: AppColors.inkSoft,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _MiniStat(
-                            label: summary.isOverBudget ? 'Over' : 'Left',
-                            value: summary.isOverBudget
-                                ? formatRinggit(-summary.remaining)
-                                : formatRinggit(summary.remaining),
-                            icon: summary.isOverBudget
-                                ? Icons.trending_up_rounded
-                                : Icons.savings_rounded,
-                            color: color,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        StatusPill(
-                          label: summary.status.label,
-                          color: color,
-                          icon: spendingStatusIcon(summary.status),
-                        ),
-                        IconButton(
-                          tooltip: 'What does this status mean?',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => showSpendingStatusInfo(context),
-                          icon: Icon(
-                            Icons.info_outline_rounded,
-                            size: 20,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (!isOnDashboard) ...[
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: onShowOnDashboard,
-                      icon: const Icon(
-                        Icons.dashboard_customize_rounded,
-                        size: 18,
-                      ),
-                      label: const Text('Show on dashboard'),
-                    ),
-                  ],
-                ],
-              ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniStat extends StatelessWidget {
-  const _MiniStat({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(AppRadii.sm + 2),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: AppColors.muted,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
+          const SizedBox(height: 14),
+          if (isOnDashboard)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.primarySoft.withValues(
+                  alpha: AppColors.isDark ? 0.6 : 0.9,
                 ),
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: color == AppColors.inkSoft ? AppColors.ink : color,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.check_circle_rounded,
+                    size: 17,
+                    color: AppColors.primaryDeep,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Text(
+                    'On dashboard',
+                    style: TextStyle(
+                      color: AppColors.primaryDeep,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'shown on your home screen',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.inkSoft,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            OutlinedButton.icon(
+              onPressed: onShowOnDashboard,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(46),
+              ),
+              icon: const Icon(Icons.dashboard_customize_rounded, size: 18),
+              label: const Text('Show on dashboard'),
             ),
-          ),
         ],
       ),
     );
   }
 }
 
-class _BudgetMenu extends StatelessWidget {
-  const _BudgetMenu({required this.onEdit, required this.onDelete});
+/// A small round button on a target card.
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.danger = false,
+  });
 
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
-      tooltip: 'Budget actions',
-      icon: Icon(Icons.more_vert_rounded, color: AppColors.muted),
-      onSelected: (value) {
-        if (value == 'edit') onEdit();
-        if (value == 'delete') onDelete();
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem(
-          value: 'edit',
-          child: Row(
-            children: [
-              Icon(Icons.edit_rounded, size: 20, color: AppColors.primaryDeep),
-              SizedBox(width: 12),
-              Text('Edit'),
-            ],
+    final color = danger ? AppColors.dangerText : AppColors.primaryDeep;
+    return Tooltip(
+      message: tooltip,
+      child: Pressable(
+        scale: 0.9,
+        child: Material(
+          color: danger
+              ? AppColors.dangerSoft
+              : AppColors.primarySoft.withValues(
+                  alpha: AppColors.isDark ? 0.7 : 1,
+                ),
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              width: 36,
+              height: 36,
+              child: Icon(icon, size: 18, color: color),
+            ),
           ),
         ),
-        PopupMenuItem(
-          value: 'delete',
-          child: Row(
-            children: [
-              Icon(
-                Icons.delete_outline_rounded,
-                size: 20,
-                color: AppColors.danger,
-              ),
-              SizedBox(width: 12),
-              Text('Delete', style: TextStyle(color: AppColors.danger)),
-            ],
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
+/// An empty slot for the weekly or the monthly target, drawn with a dashed
+/// outline.
+class _AddTargetCard extends StatelessWidget {
+  const _AddTargetCard({required this.period, required this.onTap});
+
+  final BudgetPeriod period;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final weekly = period == BudgetPeriod.weekly;
+    final radius = BorderRadius.circular(AppRadii.lg);
+
+    return Semantics(
+      button: true,
+      label: 'Add a ${period.label.toLowerCase()} target',
+      excludeSemantics: true,
+      child: Pressable(
+        scale: 0.98,
+        child: DashedOutline(
+          child: Material(
+            color: AppColors.primaryTint.withValues(
+              alpha: AppColors.isDark ? 0.6 : 1,
+            ),
+            borderRadius: radius,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: radius,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.primarySoft,
+                      ),
+                      child: Icon(
+                        Icons.add_rounded,
+                        color: AppColors.primaryDeep,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Add a ${period.label.toLowerCase()} target',
+                            style: TextStyle(
+                              color: AppColors.ink,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            weekly
+                                ? 'Track your spending week by week.'
+                                : 'Track your spending across the month.',
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.primaryDeep,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Explains Safe, Warning and Exceeded.
+class _StatusGuideCard extends StatelessWidget {
+  const _StatusGuideCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return SoftCard(
+      onTap: () => showSpendingStatusInfo(context),
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+      child: Row(
+        children: [
+          const GradientIconTile(
+            icon: Icons.lightbulb_rounded,
+            colors: AppColors.amber,
+            size: 40,
+            glow: false,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'How statuses work',
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'What Safe, Warning and Exceeded mean',
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+        ],
+      ),
+    );
+  }
+}
+
+/// A suggested amount in the budget form.
+class _AmountChip extends StatelessWidget {
+  const _AmountChip({
+    required this.amount,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final int amount;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      scale: 0.94,
+      enabled: onTap != null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        decoration: BoxDecoration(
+          gradient: selected ? AppGradients.primary : null,
+          color: selected ? null : AppColors.surfaceAlt,
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(
+            color: selected ? Colors.transparent : AppColors.border,
+          ),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(30),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Text(
+                'RM $amount',
+                style: TextStyle(
+                  color: selected ? Colors.white : AppColors.inkSoft,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
 /// "1 Nov - 30 Nov 2026", or with both years when the period crosses one.
 String _formatRange(DateTime start, DateTime end) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  String day(DateTime date) => '${date.day} ${months[date.month - 1]}';
+  String day(DateTime date) => '${date.day} ${_months[date.month - 1]}';
   return start.year == end.year
       ? '${day(start)} - ${day(end)} ${end.year}'
       : '${day(start)} ${start.year} - ${day(end)} ${end.year}';
+}
+
+/// "1-30 Nov" or "28 Nov-4 Dec", for the hero strip.
+String _formatShortRange(DateTime start, DateTime end) {
+  if (start.month == end.month && start.year == end.year) {
+    return '${start.day}-${end.day} ${_months[end.month - 1]}';
+  }
+  return '${start.day} ${_months[start.month - 1]}-'
+      '${end.day} ${_months[end.month - 1]}';
 }
 
 String _formatDate(DateTime date) {

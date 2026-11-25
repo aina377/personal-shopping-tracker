@@ -9,7 +9,7 @@ import 'add_expense_page.dart';
 import 'admin/admin_dashboard_page.dart';
 import 'app_routes.dart';
 import 'auth/auth_gate.dart';
-import 'auth/auth_service.dart';
+import 'auth/auth_widgets.dart';
 import 'dashboard/student_dashboard_view.dart';
 import 'models/budget.dart';
 import 'models/budget_settings.dart';
@@ -90,7 +90,6 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   int selectedIndex = 0;
 
-  final AuthService _authService = AuthService();
   final BudgetService _budgetService = BudgetService();
   final ExpenseService _expenseService = ExpenseService();
   final NotificationService _notificationService = NotificationService();
@@ -169,29 +168,16 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  Future<void> _signOut() async {
-    try {
-      await _authService.signOut();
-    } catch (error) {
-      if (!mounted) return;
-      showAppMessage(
-        context,
-        'Unable to sign out. Please try again.\n$error',
-        isError: true,
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<Expense>>(
       stream: _expensesStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Scaffold(
-            appBar: AppBar(title: const Text('Dashboard')),
-            body: Center(
-              child: SingleChildScrollView(
+          return AuroraScrollPage(
+            title: 'Dashboard',
+            slivers: [
+              SliverToBoxAdapter(
                 child: EmptyState(
                   icon: Icons.cloud_off_rounded,
                   title: 'Unable to load expenses from Firebase.',
@@ -199,17 +185,13 @@ class _DashboardPageState extends State<DashboardPage> {
                   colors: AppColors.rose,
                 ),
               ),
-            ),
+            ],
           );
         }
 
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
-          return const Scaffold(
-            body: Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
-            ),
-          );
+          return const BrandLoadingScreen();
         }
 
         final expenses = List<Expense>.of(snapshot.data ?? const <Expense>[]);
@@ -330,7 +312,6 @@ class _DashboardPageState extends State<DashboardPage> {
       onOpenBudgetCheck: _openBudgetCheck,
       onOpenNotifications: _openNotifications,
       onOpenProfile: _openProfile,
-      onSignOut: _signOut,
       onNavSelected: _onNavSelected,
     );
   }

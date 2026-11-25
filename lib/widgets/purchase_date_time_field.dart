@@ -7,8 +7,8 @@ import 'package:flutter/cupertino.dart'
         CupertinoTextThemeData;
 import 'package:flutter/material.dart';
 
-import '../theme/app_theme.dart';
 import '../utils/expense_format.dart';
+import 'ui/ui.dart';
 
 /// Returns the current local time. Screens take one so tests can replace it
 /// with a fixed time; the app always uses [DateTime.now].
@@ -299,9 +299,7 @@ class _PickerTile extends StatelessWidget {
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 14.5,
-                        color: muted
-                            ? AppColors.muted
-                            : AppColors.ink,
+                        color: muted ? AppColors.muted : AppColors.ink,
                       ),
                     ),
                   ],
@@ -343,16 +341,32 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
               children: [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.grey[700],
-                  ),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.muted),
                   child: const Text('Cancel'),
                 ),
-                const Expanded(
-                  child: Text(
-                    'Purchase time',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const GradientIconTile(
+                        icon: Icons.schedule_rounded,
+                        colors: AppColors.iris,
+                        size: 30,
+                        glow: false,
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          'Purchase time',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.ink,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16.5,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 TextButton(
@@ -373,7 +387,7 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
             height: 216,
             child: CupertinoTheme(
               data: CupertinoThemeData(
-                brightness: Brightness.light,
+                brightness: AppColors.palette.brightness,
                 primaryColor: primary,
                 textTheme: CupertinoTextThemeData(
                   dateTimePickerTextStyle: TextStyle(

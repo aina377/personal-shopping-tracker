@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -53,7 +55,6 @@ class StudentDashboardView extends StatelessWidget {
     required this.onOpenBudgetCheck,
     required this.onOpenNotifications,
     required this.onOpenProfile,
-    required this.onSignOut,
     required this.onNavSelected,
     this.now,
     super.key,
@@ -73,7 +74,6 @@ class StudentDashboardView extends StatelessWidget {
   final VoidCallback onOpenBudgetCheck;
   final VoidCallback onOpenNotifications;
   final VoidCallback onOpenProfile;
-  final VoidCallback onSignOut;
   final ValueChanged<int> onNavSelected;
 
   /// The time used for the greeting; the current time when null.
@@ -110,7 +110,6 @@ class StudentDashboardView extends StatelessWidget {
                 onOpenNotifications: onOpenNotifications,
                 onOpenProfile: onOpenProfile,
                 onOpenBudget: onOpenBudget,
-                onSignOut: onSignOut,
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
@@ -147,19 +146,27 @@ class StudentDashboardView extends StatelessWidget {
                     const SizedBox(height: 14),
                     FadeSlideIn(
                       delay: const Duration(milliseconds: 520),
+                      child: _PlanPurchaseCard(onTap: onOpenBudgetCheck),
+                    ),
+                    const SizedBox(height: 30),
+                    const FadeSlideIn(
+                      delay: Duration(milliseconds: 560),
+                      child: SectionHeader(
+                        'Spending Pulse',
+                        subtitle: 'Tap a day to see what you spent',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    FadeSlideIn(
+                      delay: const Duration(milliseconds: 600),
                       child: _SpendingPulse(
                         expenses: expenses,
                         today: now ?? DateTime.now(),
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    FadeSlideIn(
-                      delay: const Duration(milliseconds: 580),
-                      child: _PlanPurchaseCard(onTap: onOpenBudgetCheck),
-                    ),
                     const SizedBox(height: 30),
                     FadeSlideIn(
-                      delay: const Duration(milliseconds: 600),
+                      delay: const Duration(milliseconds: 640),
                       child: SectionHeader(
                         'Recent Transactions',
                         subtitle: expenses.isEmpty
@@ -171,7 +178,7 @@ class StudentDashboardView extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                     FadeSlideIn(
-                      delay: const Duration(milliseconds: 650),
+                      delay: const Duration(milliseconds: 680),
                       child: _RecentTransactions(
                         expenses: expenses,
                         onAddExpense: onAddExpense,
@@ -201,7 +208,6 @@ class _DashboardHero extends StatelessWidget {
     required this.onOpenNotifications,
     required this.onOpenProfile,
     required this.onOpenBudget,
-    required this.onSignOut,
   });
 
   final UserProfile profile;
@@ -211,7 +217,6 @@ class _DashboardHero extends StatelessWidget {
   final VoidCallback onOpenNotifications;
   final VoidCallback onOpenProfile;
   final VoidCallback onOpenBudget;
-  final VoidCallback onSignOut;
 
   String get _firstName {
     final display = profile.displayName.trim();
@@ -301,33 +306,6 @@ class _DashboardHero extends StatelessWidget {
                         onPressed: onOpenNotifications,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    PopupMenuButton<String>(
-                      tooltip: 'More',
-                      offset: const Offset(0, 54),
-                      onSelected: (value) {
-                        if (value == 'signOut') onSignOut();
-                      },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem<String>(
-                          value: 'signOut',
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.logout_rounded,
-                                color: AppColors.danger,
-                              ),
-                              SizedBox(width: 12),
-                              Text('Sign out'),
-                            ],
-                          ),
-                        ),
-                      ],
-                      child: const GlassIconButton(
-                        icon: Icons.more_horiz_rounded,
-                        onPressed: null,
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -335,10 +313,13 @@ class _DashboardHero extends StatelessWidget {
               FadeSlideIn(
                 delay: const Duration(milliseconds: 120),
                 child: switch (budget) {
-                  DashboardBudgetActive active => _ActiveBudgetCard(
-                    budget: active.budget,
-                    summary: active.summary,
-                    now: now,
+                  // Tilts towards the finger while touched.
+                  DashboardBudgetActive active => TiltOnTouch(
+                    child: _ActiveBudgetCard(
+                      budget: active.budget,
+                      summary: active.summary,
+                      now: now,
+                    ),
                   ),
                   DashboardBudgetMessage note => _BudgetMessageCard(
                     message: note.message,
@@ -914,51 +895,96 @@ class _QuickAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SoftCard(
-      onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned(
-            right: -4,
-            top: -4,
-            child: Icon(
-              Icons.north_east_rounded,
-              size: 18,
-              color: colors.last.withValues(alpha: 0.45),
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final dark = AppColors.isDark;
+    final accent = dark ? colors.first : colors.last;
+
+    return Semantics(
+      button: true,
+      label: title,
+      excludeSemantics: true,
+      child: SoftCard(
+        onTap: onTap,
+        padding: EdgeInsets.zero,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          child: Stack(
             children: [
-              GradientIconTile(icon: icon, colors: colors, size: 48),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                  letterSpacing: -0.2,
+              // A pool of the tile's own colour lights the top-right corner,
+              // like light through tinted glass.
+              Positioned(
+                right: -46,
+                top: -46,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 140,
+                    height: 140,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          colors.last.withValues(alpha: dark ? 0.32 : 0.13),
+                          colors.last.withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 3),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.muted,
-                  fontWeight: FontWeight.w600,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GradientIconTile(icon: icon, colors: colors, size: 48),
+                    const SizedBox(height: 16),
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                right: 12,
+                top: 12,
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.last.withValues(alpha: dark ? 0.2 : 0.1),
+                    border: Border.all(
+                      color: accent.withValues(alpha: dark ? 0.28 : 0.16),
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.north_east_rounded,
+                    size: 15,
+                    color: accent,
+                  ),
                 ),
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1022,7 +1048,10 @@ class _SpendingPulseState extends State<_SpendingPulse> {
     }
 
     final weekTotal = totals.fold<double>(0, (sum, value) => sum + value);
-    final peak = totals.fold<double>(0, (max, value) => value > max ? value : max);
+    final peak = totals.fold<double>(
+      0,
+      (max, value) => value > max ? value : max,
+    );
     final change = previousTotal <= 0
         ? null
         : (weekTotal - previousTotal) / previousTotal * 100;
@@ -1094,11 +1123,7 @@ class _SpendingPulseState extends State<_SpendingPulse> {
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.touch_app_rounded,
-                  size: 16,
-                  color: AppColors.muted,
-                ),
+                Icon(Icons.touch_app_rounded, size: 16, color: AppColors.muted),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1278,7 +1303,8 @@ class _PulseBar extends StatelessWidget {
   }
 }
 
-/// Wide dark card leading to Check Purchase Budget.
+/// Wide aurora card leading to Check Purchase Budget, straight under the
+/// quick actions: it is the question a student asks before buying.
 class _PlanPurchaseCard extends StatelessWidget {
   const _PlanPurchaseCard({required this.onTap});
 
@@ -1288,84 +1314,101 @@ class _PlanPurchaseCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppRadii.lg);
 
-    return Pressable(
-      scale: 0.98,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: AppShadows.glow(AppColors.night, strength: 0.28),
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: Material(
-            type: MaterialType.transparency,
-            child: Ink(
-              decoration: const BoxDecoration(gradient: AppGradients.hero),
-              child: InkWell(
-                onTap: onTap,
-                splashColor: Colors.white.withValues(alpha: 0.1),
-                child: Stack(
-                  children: [
-                    const Positioned(
-                      right: -30,
-                      top: -40,
-                      child: DecorRing(size: 130, opacity: 0.08, stroke: 20),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                      child: Row(
-                        children: [
-                          const GradientIconTile(
-                            icon: Icons.shopping_cart_checkout_rounded,
-                            colors: [AppColors.spark, Color(0xFF6366F1)],
-                            size: 50,
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Check purchase budget',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.2,
-                                  ),
+    return Semantics(
+      button: true,
+      label: 'Check purchase budget',
+      excludeSemantics: true,
+      child: Pressable(
+        scale: 0.98,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: AppShadows.glow(AppColors.violetBright, strength: 0.3),
+          ),
+          child: SheenBorder(
+            radius: AppRadii.lg,
+            strength: 0.1,
+            child: AuroraBackground(
+              borderRadius: radius,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: onTap,
+                  borderRadius: radius,
+                  splashColor: Colors.white.withValues(alpha: 0.1),
+                  highlightColor: Colors.white.withValues(alpha: 0.04),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        const GradientIconTile(
+                          icon: Icons.shopping_cart_checkout_rounded,
+                          colors: [AppColors.spark, Color(0xFF6366F1)],
+                          size: 52,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'BEFORE YOU BUY',
+                                style: TextStyle(
+                                  color: AppColors.spark.withValues(alpha: 0.9),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.4,
                                 ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  'Plan a shopping list and see if it fits '
-                                  'before you buy.',
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.7),
-                                    fontSize: 12.5,
-                                    height: 1.35,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                              ),
+                              const SizedBox(height: 3),
+                              const Text(
+                                'Check purchase budget',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
                                 ),
-                              ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Plan a shopping list and see if it fits '
+                                'your budget.',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.7),
+                                  fontSize: 12.5,
+                                  height: 1.35,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [AppColors.spark, AppColors.lilac],
+                            ),
+                            boxShadow: AppShadows.glow(
+                              AppColors.spark,
+                              strength: 0.35,
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: const BoxDecoration(
-                              color: AppColors.spark,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.arrow_forward_rounded,
-                              color: AppColors.night,
-                              size: 20,
-                            ),
+                          child: const Icon(
+                            Icons.arrow_forward_rounded,
+                            color: AppColors.night,
+                            size: 20,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1585,6 +1628,7 @@ class _Footer extends StatelessWidget {
 
 // --------------------------------------------------------------- navigation
 
+/// Frosted glass bar: the page scrolls underneath it, blurred.
 class _FloatingNavBar extends StatelessWidget {
   const _FloatingNavBar({
     required this.selectedIndex,
@@ -1608,21 +1652,16 @@ class _FloatingNavBar extends StatelessWidget {
       );
     }
 
+    const radius = 28.0;
+    final borderRadius = BorderRadius.circular(radius);
+
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Container(
-          height: 72,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Color(0xFF1D1850), Color(0xFF0E0B2A)],
-            ),
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            borderRadius: borderRadius,
             boxShadow: [
               BoxShadow(
                 color: const Color(0xFF15113D).withValues(alpha: 0.35),
@@ -1631,29 +1670,54 @@ class _FloatingNavBar extends StatelessWidget {
               ),
             ],
           ),
-          child: Row(
-            children: [
-              item(0, Icons.home_outlined, Icons.home_rounded, 'Home'),
-              item(
-                1,
-                Icons.receipt_long_outlined,
-                Icons.receipt_long_rounded,
-                'Expenses',
+          child: ClipRRect(
+            borderRadius: borderRadius,
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: SheenBorder(
+                radius: radius,
+                strength: 0.09,
+                child: Container(
+                  height: 72,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        const Color(0xFF241D63).withValues(alpha: 0.8),
+                        const Color(0xFF0E0B2A).withValues(alpha: 0.88),
+                      ],
+                    ),
+                    borderRadius: borderRadius,
+                  ),
+                  child: Row(
+                    children: [
+                      item(0, Icons.home_outlined, Icons.home_rounded, 'Home'),
+                      item(
+                        1,
+                        Icons.receipt_long_outlined,
+                        Icons.receipt_long_rounded,
+                        'Expenses',
+                      ),
+                      const SizedBox(width: 76),
+                      item(
+                        2,
+                        Icons.account_balance_wallet_outlined,
+                        Icons.account_balance_wallet_rounded,
+                        'Budget',
+                      ),
+                      item(
+                        3,
+                        Icons.person_outline_rounded,
+                        Icons.person_rounded,
+                        'Profile',
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(width: 76),
-              item(
-                2,
-                Icons.account_balance_wallet_outlined,
-                Icons.account_balance_wallet_rounded,
-                'Budget',
-              ),
-              item(
-                3,
-                Icons.person_outline_rounded,
-                Icons.person_rounded,
-                'Profile',
-              ),
-            ],
+            ),
           ),
         ),
       ),

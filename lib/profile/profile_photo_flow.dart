@@ -4,7 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
-import '../theme/app_theme.dart';
+import '../widgets/ui/ui.dart';
 
 const String kPhotoUpdatedMessage = 'Profile photo updated.';
 const String kPhotoRemovedMessage = 'Profile photo removed.';
@@ -33,6 +33,7 @@ Future<void> changeProfilePhoto(
   final choice = await showModalBottomSheet<_PhotoChoice>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (sheetContext) =>
         _PhotoChoiceSheet(hasPhoto: profile.profileImageBytes != null),
   );
@@ -44,7 +45,7 @@ Future<void> changeProfilePhoto(
       ..showSnackBar(
         SnackBar(
           content: Text(message),
-          backgroundColor: isError ? Colors.red.shade700 : null,
+          backgroundColor: isError ? const Color(0xFFB42318) : null,
         ),
       );
   }
@@ -101,109 +102,34 @@ class _PhotoChoiceSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(8, 0, 8, 12),
-              child: Text(
-                'Profile photo',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.4,
-                ),
-              ),
-            ),
-            _Option(
-              icon: Icons.photo_camera_rounded,
-              label: 'Take a photo',
-              onTap: () => Navigator.pop(context, _PhotoChoice.camera),
-            ),
-            _Option(
-              icon: Icons.photo_library_rounded,
-              label: 'Choose from gallery',
-              onTap: () => Navigator.pop(context, _PhotoChoice.gallery),
-            ),
-            if (hasPhoto)
-              _Option(
-                icon: Icons.delete_outline_rounded,
-                label: 'Remove photo',
-                color: const Color(0xFFE11D48),
-                onTap: () => Navigator.pop(context, _PhotoChoice.remove),
-              ),
-          ],
+    return SheetBody(
+      children: [
+        const SheetHeader(
+          icon: Icons.face_rounded,
+          title: 'Profile photo',
+          subtitle: 'Your picture appears on your dashboard and account page.',
         ),
-      ),
-    );
-  }
-}
-
-class _Option extends StatelessWidget {
-  const _Option({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.color,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final tint = color ?? AppColors.primaryDeep;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: tint.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, color: tint),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                      color: color,
-                    ),
-                  ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: tint.withValues(alpha: 0.6),
-                ),
-              ],
-            ),
+        const SizedBox(height: 16),
+        SheetOption(
+          icon: Icons.photo_camera_rounded,
+          colors: AppColors.sky,
+          title: 'Take a photo',
+          onTap: () => Navigator.pop(context, _PhotoChoice.camera),
+        ),
+        SheetOption(
+          icon: Icons.photo_library_rounded,
+          colors: AppColors.violet,
+          title: 'Choose from gallery',
+          onTap: () => Navigator.pop(context, _PhotoChoice.gallery),
+        ),
+        if (hasPhoto)
+          SheetOption(
+            icon: Icons.delete_outline_rounded,
+            title: 'Remove photo',
+            danger: true,
+            onTap: () => Navigator.pop(context, _PhotoChoice.remove),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

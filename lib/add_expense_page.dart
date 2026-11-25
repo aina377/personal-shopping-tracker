@@ -14,6 +14,7 @@ import 'services/category_service.dart';
 import 'services/expense_service.dart';
 import 'services/receipt_image.dart';
 import 'services/receipt_service.dart';
+import 'utils/expense_format.dart' show formatClock12;
 import 'widgets/category_badge.dart';
 import 'widgets/purchase_date_time_field.dart';
 import 'widgets/quantity_stepper.dart';
@@ -106,6 +107,8 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
   @override
   void dispose() {
+    _priceController.removeListener(_refreshPreview);
+    _quantityController.removeListener(_refreshPreview);
     _itemNameController.removeListener(_suggestCategory);
     _itemNameController.dispose();
     _priceController.dispose();
@@ -128,6 +131,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
     unawaited(_loadCategories());
 
+    // The live preview in the hero follows the price and the quantity.
+    _priceController.addListener(_refreshPreview);
+    _quantityController.addListener(_refreshPreview);
+
     if (expense == null) {
       _itemNameController.addListener(_suggestCategory);
       return;
@@ -140,6 +147,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
     _priceController.text = expense.price.toStringAsFixed(2);
     _quantityController.text = expense.quantity.toString();
     _noteController.text = expense.note;
+  }
+
+  void _refreshPreview() {
+    if (mounted) setState(() {});
   }
 
   /// Reads the catalogue the administrator maintains. Falls back to the seeded
@@ -226,23 +237,28 @@ class _AddExpensePageState extends State<AddExpensePage> {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Take a photo'),
-              onTap: () => Navigator.pop(context, ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Choose from gallery'),
-              onTap: () => Navigator.pop(context, ImageSource.gallery),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
+      isScrollControlled: true,
+      builder: (context) => SheetBody(
+        children: [
+          const SheetHeader(
+            icon: Icons.add_a_photo_rounded,
+            title: 'Receipt photo',
+            subtitle: 'It is stored with this expense when you save.',
+          ),
+          const SizedBox(height: 16),
+          SheetOption(
+            icon: Icons.photo_camera_rounded,
+            colors: AppColors.sky,
+            title: 'Take a photo',
+            onTap: () => Navigator.pop(context, ImageSource.camera),
+          ),
+          SheetOption(
+            icon: Icons.photo_library_rounded,
+            colors: AppColors.violet,
+            title: 'Choose from gallery',
+            onTap: () => Navigator.pop(context, ImageSource.gallery),
+          ),
+        ],
       ),
     );
     if (source == null || !mounted) return;
@@ -419,328 +435,307 @@ class _AddExpensePageState extends State<AddExpensePage> {
   @override
   Widget build(BuildContext context) {
     final isNew = widget.existingExpense == null;
+    final category = _catalogue.find(categoryId: _selectedCategory);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: AppPageTitle(
-          isNew ? 'Add Expense' : 'Edit Expense',
-          overline: isNew ? 'New record' : 'Update record',
+    return AuroraScrollPage(
+      title: isNew ? 'Add Expense' : 'Edit Expense',
+      overline: isNew ? 'New record' : 'Update record',
+      // A still aurora: the form is covered by tests that wait for every
+      // animation to finish.
+      animate: false,
+      bodyPadding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      hero: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 40),
+            child: _LivePreview(
+              itemName: _itemNameController.text.trim(),
+              categoryName: category?.categoryName,
+              categoryIcon: category?.iconData,
+              price: double.tryParse(_priceController.text.trim()),
+              quantity: int.tryParse(_quantityController.text.trim()) ?? 1,
+              date: _purchaseDate,
+              time: _purchaseTime,
+              today: widget.clock(),
+            ),
+          ),
+          if (isNew) ...[
+            const SizedBox(height: 14),
+            FadeSlideIn(
+              delay: const Duration(milliseconds: 100),
+              child: _ScanReceiptCard(
+                onTap: _isSaving ? null : _openReceiptScan,
+              ),
+            ),
+          ],
+        ],
+      ),
+      bottomBar: FrostedActionBar(
+        child: GradientButton(
+          label: _isSaving
+              ? 'Saving...'
+              : isNew
+              ? 'Save Expense'
+              : 'Save Changes',
+          icon: Icons.check_circle_rounded,
+          busy: _isSaving,
+          onPressed: _saveExpense,
         ),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+      slivers: [
+        SliverToBoxAdapter(
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  isNew ? 'Record your purchase' : 'Update your purchase',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.6,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Enter your item details to track your spending.',
-                  style: TextStyle(
-                    color: AppColors.muted,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                if (isNew) ...[
-                  const SizedBox(height: 20),
-                  _ScanReceiptBanner(
-                    onTap: _isSaving ? null : _openReceiptScan,
-                  ),
-                ],
-                const SizedBox(height: 22),
-                _FormSection(
-                  icon: Icons.shopping_bag_rounded,
-                  colors: AppColors.iris,
-                  title: 'What did you buy?',
-                  children: [
-                    const _FieldLabel('Item name'),
-                    TextFormField(
-                      controller: _itemNameController,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: 'e.g. Lunch, Notebook, Shampoo',
-                        prefixIcon: Icon(Icons.shopping_bag_outlined),
-                        fillColor: AppColors.surfaceAlt,
+                const GroupLabel('Item details'),
+                const SizedBox(height: 10),
+                SoftCard(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const _FieldLabel('Item name'),
+                      TextFormField(
+                        controller: _itemNameController,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          hintText: 'e.g. Lunch, Notebook, Shampoo',
+                          prefixIcon: const Icon(Icons.shopping_bag_outlined),
+                          fillColor: AppColors.surfaceAlt,
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Please enter the item name';
+                          }
+                          return null;
+                        },
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter the item name';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const _FieldLabel('Price (RM)'),
-                              TextFormField(
-                                controller: _priceController,
-                                // A stale "Please enter the price" disappears
-                                // as soon as the student types a price.
-                                autovalidateMode:
-                                    AutovalidateMode.onUserInteraction,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                      decimal: true,
+                      const SizedBox(height: 18),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const _FieldLabel('Price (RM)'),
+                                TextFormField(
+                                  controller: _priceController,
+                                  // A stale "Please enter the price"
+                                  // disappears as soon as the student types a
+                                  // price.
+                                  autovalidateMode:
+                                      AutovalidateMode.onUserInteraction,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  decoration: InputDecoration(
+                                    hintText: 'e.g. 12.50',
+                                    prefixIcon: const Icon(
+                                      Icons.payments_outlined,
                                     ),
-                                decoration: InputDecoration(
-                                  hintText: 'e.g. 12.50',
-                                  prefixIcon: Icon(Icons.payments_outlined),
-                                  prefixText: 'RM ',
-                                  fillColor: AppColors.surfaceAlt,
-                                  errorMaxLines: 2,
+                                    prefixText: 'RM ',
+                                    fillColor: AppColors.surfaceAlt,
+                                    errorMaxLines: 2,
+                                  ),
+                                  validator: (value) {
+                                    if (value == null || value.trim().isEmpty) {
+                                      return 'Please enter the price';
+                                    }
+
+                                    final price = double.tryParse(value.trim());
+
+                                    if (price == null ||
+                                        !price.isFinite ||
+                                        price <= 0) {
+                                      return 'Enter a valid price greater than RM 0';
+                                    }
+
+                                    return null;
+                                  },
                                 ),
-                                validator: (value) {
-                                  if (value == null || value.trim().isEmpty) {
-                                    return 'Please enter the price';
-                                  }
-
-                                  final price = double.tryParse(value.trim());
-
-                                  if (price == null ||
-                                      !price.isFinite ||
-                                      price <= 0) {
-                                    return 'Enter a valid price greater than RM 0';
-                                  }
-
-                                  return null;
-                                },
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const _FieldLabel('Quantity'),
-                              QuantityStepper(
-                                controller: _quantityController,
-                                enabled: !_isSaving,
-                                height: 58,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    const _FieldLabel('Category'),
-                    DropdownButtonFormField<String>(
-                      // The key rebuilds the field when a suggestion changes
-                      // the selection, because initialValue is only read once.
-                      key: ValueKey<String?>(
-                        '${_selectedCategory ?? ''}|$_categoriesLoading',
-                      ),
-                      initialValue: _selectedCategory,
-                      isExpanded: true,
-                      borderRadius: BorderRadius.circular(AppRadii.md),
-                      dropdownColor: AppColors.surface,
-                      icon: const Icon(Icons.expand_more_rounded),
-                      hint: Text(
-                        _categoriesLoading
-                            ? 'Loading categories...'
-                            : 'Select a category',
-                      ),
-                      validator: (value) =>
-                          value == null ? 'Please select a category' : null,
-                      decoration: InputDecoration(
-                        helperText: _categoryHelperText,
-                        helperStyle: TextStyle(
-                          color: _categorySuggested
-                              ? AppColors.primaryDeep
-                              : AppColors.muted,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
-                        ),
-                        prefixIcon: Icon(
-                          _categorySuggested
-                              ? Icons.auto_awesome_rounded
-                              : Icons.category_outlined,
-                          color: _categorySuggested ? AppColors.primary : null,
-                        ),
-                        fillColor: _categorySuggested
-                            ? AppColors.primaryTint
-                            : AppColors.surfaceAlt,
-                      ),
-                      items: _catalogue.categories.map((category) {
-                        return DropdownMenuItem<String>(
-                          value: category.categoryId,
-                          child: Row(
-                            children: [
-                              CategoryBadge(iconName: category.icon, size: 30),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  category.categoryName,
-                                  overflow: TextOverflow.ellipsis,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const _FieldLabel('Quantity'),
+                                QuantityStepper(
+                                  controller: _quantityController,
+                                  enabled: !_isSaving,
+                                  height: 58,
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        );
-                      }).toList(),
-                      onChanged: _categoriesLoading
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() {
-                                  _selectedCategory = value;
-                                  _categoryChosenManually = true;
-                                  _categorySuggested = false;
-                                });
-                              }
-                            },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                _FormSection(
-                  icon: Icons.event_rounded,
-                  colors: AppColors.sky,
-                  title: 'Purchase date and time',
-                  children: [
-                    PurchaseDateTimeField(
-                      date: _purchaseDate,
-                      time: _purchaseTime,
-                      enabled: !_isSaving,
-                      clock: widget.clock,
-                      onDateChanged: (date) => setState(() {
-                        _purchaseDate = date;
-                        _dateTimeEdited = true;
-                      }),
-                      onTimeChanged: (time) => setState(() {
-                        _purchaseTime = time;
-                        _dateTimeEdited = true;
-                      }),
-                    ),
-                    const SizedBox(height: 6),
-                    const InfoBanner(
-                      message:
-                          'The date and time are filled in automatically. '
-                          'Change them if you are recording an earlier '
-                          'purchase, or turn the time off if you do not know '
-                          'it.',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                _FormSection(
-                  icon: Icons.receipt_long_rounded,
-                  colors: AppColors.cyanPair,
-                  title: 'Receipt photo (optional)',
-                  children: [
-                    _ReceiptPhotoField(
-                      newPhoto: _newPhoto,
-                      storedReceiptId: _photoRemoved
-                          ? null
-                          : _existingReceiptId,
-                      busy: _preparingPhoto,
-                      enabled: !_isSaving,
-                      onAttach: _attachPhoto,
-                      onRemove: _removePhoto,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                _FormSection(
-                  icon: Icons.sticky_note_2_rounded,
-                  colors: AppColors.violet,
-                  title: 'Note (optional)',
-                  children: [
-                    TextFormField(
-                      controller: _noteController,
-                      maxLines: 3,
-                      maxLength: 200,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: 'e.g. Lunch with classmates',
-                        alignLabelWithHint: true,
-                        fillColor: AppColors.surfaceAlt,
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 18),
+                      const _FieldLabel('Category'),
+                      _categoryField(),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 26),
-                GradientButton(
-                  label: _isSaving
-                      ? 'Saving...'
-                      : isNew
-                      ? 'Save Expense'
-                      : 'Save Changes',
-                  icon: Icons.check_circle_rounded,
-                  busy: _isSaving,
-                  onPressed: _saveExpense,
+                const SizedBox(height: 24),
+                const GroupLabel('Date and time'),
+                const SizedBox(height: 10),
+                SoftCard(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PurchaseDateTimeField(
+                        date: _purchaseDate,
+                        time: _purchaseTime,
+                        enabled: !_isSaving,
+                        clock: widget.clock,
+                        onDateChanged: (date) => setState(() {
+                          _purchaseDate = date;
+                          _dateTimeEdited = true;
+                        }),
+                        onTimeChanged: (time) => setState(() {
+                          _purchaseTime = time;
+                          _dateTimeEdited = true;
+                        }),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 15,
+                              color: AppColors.primaryDeep,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Filled in automatically. Change them for an '
+                              'earlier purchase, or turn the time off if you '
+                              'do not know it.',
+                              style: TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12.5,
+                                height: 1.4,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const GroupLabel('Receipt photo', trailing: _OptionalTag()),
+                const SizedBox(height: 10),
+                SoftCard(
+                  padding: const EdgeInsets.all(14),
+                  child: _ReceiptPhotoField(
+                    newPhoto: _newPhoto,
+                    storedReceiptId: _photoRemoved ? null : _existingReceiptId,
+                    busy: _preparingPhoto,
+                    enabled: !_isSaving,
+                    onAttach: _attachPhoto,
+                    onRemove: _removePhoto,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const GroupLabel('Note', trailing: _OptionalTag()),
+                const SizedBox(height: 10),
+                SoftCard(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+                  child: TextFormField(
+                    controller: _noteController,
+                    maxLines: 3,
+                    maxLength: 200,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: 'e.g. Lunch with classmates',
+                      alignLabelWithHint: true,
+                      fillColor: AppColors.surfaceAlt,
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
         ),
-      ),
+      ],
     );
   }
-}
 
-/// White card grouping related fields under a small heading.
-class _FormSection extends StatelessWidget {
-  const _FormSection({
-    required this.icon,
-    required this.colors,
-    required this.title,
-    required this.children,
-  });
-
-  final IconData icon;
-  final List<Color> colors;
-  final String title;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return SoftCard(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+  Widget _categoryField() {
+    return DropdownButtonFormField<String>(
+      // The key rebuilds the field when a suggestion changes the selection,
+      // because initialValue is only read once.
+      key: ValueKey<String?>('${_selectedCategory ?? ''}|$_categoriesLoading'),
+      initialValue: _selectedCategory,
+      isExpanded: true,
+      borderRadius: BorderRadius.circular(AppRadii.md),
+      dropdownColor: AppColors.surface,
+      icon: const Icon(Icons.expand_more_rounded),
+      hint: Text(
+        _categoriesLoading ? 'Loading categories...' : 'Select a category',
+      ),
+      validator: (value) => value == null ? 'Please select a category' : null,
+      decoration: InputDecoration(
+        helperText: _categoryHelperText,
+        helperStyle: TextStyle(
+          color: _categorySuggested ? AppColors.primaryDeep : AppColors.muted,
+          fontWeight: FontWeight.w600,
+          fontSize: 12,
+        ),
+        prefixIcon: Icon(
+          _categorySuggested
+              ? Icons.auto_awesome_rounded
+              : Icons.category_outlined,
+          color: _categorySuggested ? AppColors.primary : null,
+        ),
+        fillColor: _categorySuggested
+            ? AppColors.primaryTint
+            : AppColors.surfaceAlt,
+      ),
+      items: _catalogue.categories.map((category) {
+        return DropdownMenuItem<String>(
+          value: category.categoryId,
+          child: Row(
             children: [
-              GradientIconTile(icon: icon, colors: colors, size: 34, glow: false),
+              CategoryBadge(iconName: category.icon, size: 30),
               const SizedBox(width: 12),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                  letterSpacing: -0.3,
+              Expanded(
+                child: Text(
+                  category.categoryName,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          ...children,
-        ],
-      ),
+        );
+      }).toList(),
+      onChanged: _categoriesLoading
+          ? null
+          : (value) {
+              if (value != null) {
+                setState(() {
+                  _selectedCategory = value;
+                  _categoryChosenManually = true;
+                  _categorySuggested = false;
+                });
+              }
+            },
     );
   }
 }
@@ -766,110 +761,394 @@ class _FieldLabel extends StatelessWidget {
   }
 }
 
-/// UCD007 entry point, styled as the highlight of the form.
-class _ScanReceiptBanner extends StatelessWidget {
-  const _ScanReceiptBanner({required this.onTap});
+class _OptionalTag extends StatelessWidget {
+  const _OptionalTag();
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      'Optional',
+      style: TextStyle(
+        color: AppColors.muted,
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+}
+
+/// A glass receipt that fills in as the student types: the item, its
+/// category, when it was bought and the total (price times quantity).
+class _LivePreview extends StatelessWidget {
+  const _LivePreview({
+    required this.itemName,
+    required this.categoryName,
+    required this.categoryIcon,
+    required this.price,
+    required this.quantity,
+    required this.date,
+    required this.time,
+    required this.today,
+  });
+
+  final String itemName;
+  final String? categoryName;
+  final IconData? categoryIcon;
+
+  /// Null until a valid price is typed.
+  final double? price;
+  final int quantity;
+  final DateTime date;
+  final TimeOfDay? time;
+  final DateTime today;
+
+  static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  /// "Today · 3:54 AM" or "Mon, 17 Nov · no time".
+  String get _when {
+    final sameDay =
+        date.year == today.year &&
+        date.month == today.month &&
+        date.day == today.day;
+    final day = sameDay
+        ? 'Today'
+        : '${_weekdays[date.weekday - 1]}, ${date.day} '
+              '${_months[date.month - 1]}';
+    final time = this.time;
+    return time == null
+        ? '$day  ·  no time'
+        : '$day  ·  ${formatClock12(time.hour, time.minute)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final price = this.price;
+    final validPrice = price != null && price.isFinite && price > 0;
+    final total = validPrice ? price * quantity : 0.0;
+
+    return TiltOnTouch(
+      child: GlassCard(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  transitionBuilder: (child, animation) =>
+                      ScaleTransition(scale: animation, child: child),
+                  child: Container(
+                    key: ValueKey(categoryIcon),
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [AppColors.spark, Color(0xFF6366F1)],
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: AppShadows.glow(
+                        AppColors.spark,
+                        strength: 0.3,
+                      ),
+                    ),
+                    child: Icon(
+                      categoryIcon ?? Icons.shopping_bag_rounded,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        (categoryName ?? 'No category yet').toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: categoryName == null
+                              ? Colors.white.withValues(alpha: 0.5)
+                              : AppColors.spark,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.1,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        itemName.isEmpty ? 'Your item' : itemName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(
+                            alpha: itemName.isEmpty ? 0.45 : 1,
+                          ),
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _PulseDot(),
+                      SizedBox(width: 5),
+                      Text(
+                        'LIVE',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            const _TearLine(),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Total',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.62),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        validPrice && quantity > 1
+                            ? 'RM ${price.toStringAsFixed(2)} × $quantity'
+                            : _when,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                AnimatedAmount(
+                  value: total,
+                  duration: const Duration(milliseconds: 500),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.2,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            if (validPrice && quantity > 1) ...[
+              const SizedBox(height: 6),
+              Text(
+                _when,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.62),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The dashed tear line of a paper receipt.
+class _TearLine extends StatelessWidget {
+  const _TearLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final count = (constraints.maxWidth / 9).floor();
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (var index = 0; index < count; index++)
+              Container(
+                width: 5,
+                height: 1.4,
+                color: Colors.white.withValues(alpha: 0.22),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// A small glowing cyan dot marking the preview as live.
+class _PulseDot extends StatelessWidget {
+  const _PulseDot();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 7,
+      height: 7,
+      decoration: BoxDecoration(
+        color: AppColors.spark,
+        shape: BoxShape.circle,
+        boxShadow: AppShadows.glow(AppColors.spark, strength: 0.6),
+      ),
+    );
+  }
+}
+
+/// UCD007 entry point: a glass card on the aurora.
+class _ScanReceiptCard extends StatelessWidget {
+  const _ScanReceiptCard({required this.onTap});
 
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(AppRadii.lg);
+    final radius = BorderRadius.circular(AppRadii.xl);
 
-    return Pressable(
-      scale: 0.98,
-      enabled: onTap != null,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: AppShadows.glow(AppColors.night, strength: 0.25),
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: Material(
-            type: MaterialType.transparency,
-            child: Ink(
-              decoration: const BoxDecoration(gradient: AppGradients.hero),
-              child: InkWell(
-                onTap: onTap,
-                child: Stack(
-                  children: [
-                    const Positioned(
-                      right: -26,
-                      top: -36,
-                      child: DecorRing(size: 120, opacity: 0.08, stroke: 18),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: [
-                          const GradientIconTile(
-                            icon: Icons.document_scanner_rounded,
-                            colors: [AppColors.spark, Color(0xFF6366F1)],
-                            size: 50,
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    const Text(
-                                      'Scan Receipt',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 16,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.spark,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Text(
-                                        'SMART',
-                                        style: TextStyle(
-                                          color: AppColors.night,
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.8,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+    return Semantics(
+      button: true,
+      label: 'Scan Receipt',
+      excludeSemantics: true,
+      child: Pressable(
+        scale: 0.98,
+        enabled: onTap != null,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: radius,
+            splashColor: Colors.white.withValues(alpha: 0.1),
+            child: GlassCard(
+              padding: const EdgeInsets.all(14),
+              opacity: 0.08,
+              child: Row(
+                children: [
+                  const GradientIconTile(
+                    icon: Icons.document_scanner_rounded,
+                    colors: [AppColors.spark, Color(0xFF6366F1)],
+                    size: 46,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Flexible(
+                              child: Text(
+                                'Scan Receipt',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15.5,
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Read the items from a receipt photo '
-                                  'instead of typing them.',
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.72),
-                                    fontSize: 12.5,
-                                    height: 1.35,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.spark,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'SMART',
+                                style: TextStyle(
+                                  color: AppColors.night,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Read the items from a receipt photo instead of '
+                          'typing them.',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.7),
+                            fontSize: 12.5,
+                            height: 1.35,
+                            fontWeight: FontWeight.w500,
                           ),
-                          const SizedBox(width: 8),
-                          const Icon(
-                            Icons.arrow_forward_ios_rounded,
-                            color: Colors.white,
-                            size: 16,
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white,
+                    ),
+                    child: const Icon(
+                      Icons.arrow_forward_rounded,
+                      color: AppColors.primaryDark,
+                      size: 19,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -912,21 +1191,64 @@ class _ReceiptPhotoField extends StatelessWidget {
     final photo = newPhoto;
     final storedId = storedReceiptId;
     if (photo == null && storedId == null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          OutlinedButton.icon(
-            onPressed: enabled ? onAttach : null,
-            icon: const Icon(Icons.add_a_photo_outlined),
-            label: const Text('Attach receipt photo'),
+      final radius = BorderRadius.circular(AppRadii.md);
+      // A dashed drop zone: the whole area attaches a photo.
+      return Semantics(
+        button: true,
+        enabled: enabled,
+        label: 'Attach receipt photo',
+        excludeSemantics: true,
+        child: Pressable(
+          scale: 0.98,
+          enabled: enabled,
+          child: DashedOutline(
+            radius: AppRadii.md,
+            child: Material(
+              color: AppColors.primaryTint.withValues(
+                alpha: AppColors.isDark ? 0.6 : 1,
+              ),
+              borderRadius: radius,
+              child: InkWell(
+                onTap: enabled ? onAttach : null,
+                borderRadius: radius,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
+                  child: Column(
+                    children: [
+                      const GradientIconTile(
+                        icon: Icons.add_a_photo_rounded,
+                        colors: AppColors.cyanPair,
+                        size: 50,
+                        circle: true,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Attach receipt photo',
+                        style: TextStyle(
+                          color: AppColors.ink,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Take a photo or choose one. Tap it later to see it '
+                        'full screen.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12.5,
+                          height: 1.35,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Keep a photo of the receipt with this expense. Tap the photo '
-            'later to see it full screen.',
-            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
-          ),
-        ],
+        ),
       );
     }
 

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/app_category.dart';
 import '../widgets/category_badge.dart';
-import 'admin_theme.dart';
+import '../widgets/ui/ui.dart';
 
 /// Grid of the icons an administrator may pick from.
 ///
@@ -38,43 +38,38 @@ class CategoryIconPicker extends StatelessWidget {
           button: true,
           selected: isSelected,
           label: entry.key.replaceAll('_', ' '),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: enabled ? () => onIconSelected(entry.key) : null,
+          child: AnimatedScale(
+            // The chosen icon grows a little and wears a gradient ring.
+            scale: isSelected ? 1.08 : 1,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutBack,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
+              duration: const Duration(milliseconds: 220),
               height: 54,
               width: 54,
+              padding: const EdgeInsets.all(2.5),
               decoration: BoxDecoration(
+                gradient: isSelected ? AppGradients.primary : null,
+                borderRadius: BorderRadius.circular(17),
+                boxShadow: isSelected
+                    ? AppShadows.glow(AppColors.violetBright, strength: 0.4)
+                    : const [],
+              ),
+              child: Material(
                 color: isSelected
                     ? tone.background
                     : tone.background.withValues(alpha: 0.45),
-                border: Border.all(
-                  color: isSelected ? adminPrimary : Colors.transparent,
-                  width: 2,
-                ),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Icon(
+                borderRadius: BorderRadius.circular(14.5),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: enabled ? () => onIconSelected(entry.key) : null,
+                  child: Icon(
                     entry.value,
                     color: isSelected
                         ? tone.foreground
-                        : tone.foreground.withValues(alpha: 0.7),
+                        : tone.foreground.withValues(alpha: 0.72),
                   ),
-                  if (isSelected)
-                    const Positioned(
-                      right: 3,
-                      top: 3,
-                      child: Icon(
-                        Icons.check_circle,
-                        size: 16,
-                        color: adminPrimary,
-                      ),
-                    ),
-                ],
+                ),
               ),
             ),
           ),

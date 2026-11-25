@@ -7,6 +7,9 @@ import '../widgets/ui/ui.dart';
 import 'auth_service.dart';
 import 'auth_widgets.dart';
 
+/// The three steps of a reset, shown on tall screens.
+const List<String> _resetSteps = ['Account', 'Email link', 'New password'];
+
 /// Seconds before another reset email can be requested.
 const int kResendCooldownSeconds = 60;
 
@@ -181,9 +184,21 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!compact) ...[
-            const SizedBox(height: 8),
-            const Center(child: AuthBrandMark(icon: Icons.key_rounded)),
-            const SizedBox(height: 30),
+            const Center(
+              child: AuthOrbit(
+                icon: Icons.key_rounded,
+                chips: [
+                  Icons.lock_rounded,
+                  Icons.mail_rounded,
+                  Icons.verified_user_rounded,
+                ],
+                size: 80,
+                animate: false,
+              ),
+            ),
+            const SizedBox(height: 20),
+            const AuthSteps(labels: _resetSteps, current: 0),
+            const SizedBox(height: 22),
           ],
           AuthHeading(
             overline: compact ? null : 'Reset password',
@@ -253,11 +268,21 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (!compact) ...[
-          const SizedBox(height: 8),
           const Center(
-            child: AuthBrandMark(icon: Icons.mark_email_read_rounded),
+            child: AuthOrbit(
+              icon: Icons.mark_email_read_rounded,
+              chips: [
+                Icons.send_rounded,
+                Icons.inbox_rounded,
+                Icons.link_rounded,
+              ],
+              size: 80,
+              animate: false,
+            ),
           ),
-          const SizedBox(height: 30),
+          const SizedBox(height: 20),
+          const AuthSteps(labels: _resetSteps, current: 1),
+          const SizedBox(height: 22),
         ],
         AuthHeading(
           overline: compact ? null : 'Link sent',

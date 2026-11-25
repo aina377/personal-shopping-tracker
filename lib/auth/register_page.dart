@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/profile_service.dart';
 import '../utils/username.dart';
+import '../widgets/password_strength.dart';
 import '../widgets/ui/ui.dart';
 import 'auth_service.dart';
 import 'auth_widgets.dart';
@@ -92,7 +93,15 @@ class _RegisterPageState extends State<RegisterPage> {
                   'password to get started.',
             ),
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 22),
+          const FadeSlideIn(
+            delay: Duration(milliseconds: 80),
+            child: AuthSteps(
+              labels: ['Your details', 'Verify email', 'Start tracking'],
+              current: 0,
+            ),
+          ),
+          const SizedBox(height: 22),
           FadeSlideIn(
             delay: const Duration(milliseconds: 120),
             offset: const Offset(0, 36),
@@ -159,6 +168,7 @@ class _RegisterPageState extends State<RegisterPage> {
                           return null;
                         },
                       ),
+                      PasswordStrengthMeter(controller: _passwordController),
                       const SizedBox(height: 14),
                       TextFormField(
                         controller: _confirmPasswordController,
@@ -166,6 +176,11 @@ class _RegisterPageState extends State<RegisterPage> {
                         decoration: authFieldDecoration(
                           label: 'Confirm password',
                           icon: Icons.verified_user_outlined,
+                          // A tick as soon as the two passwords agree.
+                          suffixIcon: _MatchTick(
+                            password: _passwordController,
+                            confirm: _confirmPasswordController,
+                          ),
                         ),
                         validator: (value) {
                           if (value != _passwordController.text) {
@@ -237,6 +252,31 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Shows a tick when the confirmation matches the password.
+class _MatchTick extends StatelessWidget {
+  const _MatchTick({required this.password, required this.confirm});
+
+  final TextEditingController password;
+  final TextEditingController confirm;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([password, confirm]),
+      builder: (context, _) {
+        final matches =
+            confirm.text.isNotEmpty && confirm.text == password.text;
+        return AnimatedScale(
+          scale: matches ? 1 : 0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutBack,
+          child: Icon(Icons.check_circle_rounded, color: AppColors.primaryDeep),
+        );
+      },
     );
   }
 }

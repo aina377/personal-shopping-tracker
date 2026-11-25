@@ -41,7 +41,7 @@ class _AuthGateState extends State<AuthGate> {
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const _LoadingScreen();
+          return const BrandLoadingScreen();
         }
 
         final User? user = snapshot.data;
@@ -58,7 +58,7 @@ class _AuthGateState extends State<AuthGate> {
             }
 
             if (profileSnapshot.connectionState == ConnectionState.waiting) {
-              return const _LoadingScreen();
+              return const BrandLoadingScreen();
             }
 
             // A missing document means the profile write has not landed yet.
@@ -96,59 +96,9 @@ bool needsEmailVerification({
   required UserProfile profile,
   required bool emailVerified,
 }) {
-  return !profile.isAdmin && profile.emailVerificationRequired && !emailVerified;
-}
-
-/// Branded splash shown while the session and the profile load.
-class _LoadingScreen extends StatelessWidget {
-  const _LoadingScreen();
-
-  @override
-  Widget build(BuildContext context) {
-    return AuthScaffold(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const FadeSlideIn(child: AuthBrandMark(size: 104)),
-          const SizedBox(height: 30),
-          const FadeSlideIn(
-            delay: Duration(milliseconds: 120),
-            child: Text(
-              'Personal Shopping Tracker',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.6,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          FadeSlideIn(
-            delay: const Duration(milliseconds: 200),
-            child: Text(
-              'Spend smart. Stay on budget.',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.7),
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          const SizedBox(height: 36),
-          const SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.8,
-              color: AppColors.spark,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  return !profile.isAdmin &&
+      profile.emailVerificationRequired &&
+      !emailVerified;
 }
 
 class _ProfileErrorScreen extends StatelessWidget {

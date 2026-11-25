@@ -92,9 +92,13 @@ class _LoginPageState extends State<LoginPage> {
         children: [
           FadeSlideIn(
             offset: const Offset(0, -16),
-            child: Center(child: AuthBrandMark(size: compact ? 64 : 88)),
+            child: Center(
+              child: compact
+                  ? const AuthBrandMark(size: 64)
+                  : const AuthOrbit(size: 82),
+            ),
           ),
-          SizedBox(height: compact ? 22 : 34),
+          SizedBox(height: compact ? 22 : 24),
           const FadeSlideIn(
             delay: Duration(milliseconds: 90),
             child: AuthHeading(
@@ -103,7 +107,14 @@ class _LoginPageState extends State<LoginPage> {
               subtitle: 'Sign in to manage your personal shopping expenses.',
             ),
           ),
-          const SizedBox(height: 28),
+          if (!compact) ...[
+            const SizedBox(height: 16),
+            const FadeSlideIn(
+              delay: Duration(milliseconds: 140),
+              child: AuthFeatureChips(),
+            ),
+          ],
+          const SizedBox(height: 24),
           FadeSlideIn(
             delay: const Duration(milliseconds: 180),
             offset: const Offset(0, 36),
@@ -172,10 +183,7 @@ class _LoginPageState extends State<LoginPage> {
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size.fromHeight(54),
                           foregroundColor: AppColors.ink,
-                          side: BorderSide(
-                            color: AppColors.border,
-                            width: 1.4,
-                          ),
+                          side: BorderSide(color: AppColors.border, width: 1.4),
                         ),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,

@@ -104,7 +104,8 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
     if (_done || (_busy && quiet)) return;
     if (!quiet) setState(() => _busy = true);
     try {
-      final verified = await (widget.checkVerified ?? _service.refreshEmailVerified)();
+      final verified =
+          await (widget.checkVerified ?? _service.refreshEmailVerified)();
       if (!mounted || _done) return;
       if (verified) {
         _done = true;
@@ -139,23 +140,18 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
   Future<void> _startOver() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Wrong email address?'),
-        content: Text(
-          'This removes the sign-up for ${widget.email}, including the '
-          'username you chose, so you can register again with the right '
-          'address.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep it'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Remove sign-up'),
-          ),
-        ],
+      builder: (dialogContext) => AppDialog(
+        icon: Icons.alternate_email_rounded,
+        colors: AppColors.amber,
+        title: 'Wrong email address?',
+        message:
+            'This removes the sign-up for ${widget.email}, including the '
+            'username you chose, so you can register again with the right '
+            'address.',
+        confirmLabel: 'Remove sign-up',
+        onConfirm: () => Navigator.pop(dialogContext, true),
+        cancelLabel: 'Keep it',
+        onCancel: () => Navigator.pop(dialogContext, false),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -195,9 +191,21 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         children: [
           if (!compact) ...[
             const Center(
-              child: AuthBrandMark(icon: Icons.mark_email_unread_rounded),
+              child: AuthOrbit(
+                icon: Icons.mark_email_unread_rounded,
+                chips: [
+                  Icons.send_rounded,
+                  Icons.touch_app_rounded,
+                  Icons.verified_rounded,
+                ],
+                size: 80,
+                // The widget tests for this page wait for every animation.
+                animate: false,
+              ),
             ),
-            const SizedBox(height: 30),
+            const SizedBox(height: 20),
+            const AuthSteps(labels: ['Sign up', 'Verify', 'Start'], current: 1),
+            const SizedBox(height: 22),
           ],
           AuthHeading(
             overline: compact ? null : 'One last step',

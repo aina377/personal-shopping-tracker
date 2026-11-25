@@ -87,11 +87,19 @@ class AppPalette {
     dangerSoft: Color(0xFFFFF1F3),
     errorBorder: Color(0xFFF8A5B7),
     shadowSoft: [
-      BoxShadow(color: Color(0x0F1E1B4B), blurRadius: 26, offset: Offset(0, 12)),
+      BoxShadow(
+        color: Color(0x0F1E1B4B),
+        blurRadius: 26,
+        offset: Offset(0, 12),
+      ),
       BoxShadow(color: Color(0x081E1B4B), blurRadius: 4, offset: Offset(0, 1)),
     ],
     shadowLifted: [
-      BoxShadow(color: Color(0x1F1E1B4B), blurRadius: 40, offset: Offset(0, 20)),
+      BoxShadow(
+        color: Color(0x1F1E1B4B),
+        blurRadius: 40,
+        offset: Offset(0, 20),
+      ),
       BoxShadow(color: Color(0x0D1E1B4B), blurRadius: 8, offset: Offset(0, 3)),
     ],
   );
@@ -120,11 +128,19 @@ class AppPalette {
     dangerSoft: Color(0xFF3A1426),
     errorBorder: Color(0xFF9F1D45),
     shadowSoft: [
-      BoxShadow(color: Color(0x59000000), blurRadius: 26, offset: Offset(0, 12)),
+      BoxShadow(
+        color: Color(0x59000000),
+        blurRadius: 26,
+        offset: Offset(0, 12),
+      ),
       BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 1)),
     ],
     shadowLifted: [
-      BoxShadow(color: Color(0x80000000), blurRadius: 40, offset: Offset(0, 20)),
+      BoxShadow(
+        color: Color(0x80000000),
+        blurRadius: 40,
+        offset: Offset(0, 20),
+      ),
       BoxShadow(color: Color(0x40000000), blurRadius: 8, offset: Offset(0, 3)),
     ],
   );
@@ -250,6 +266,15 @@ abstract final class AppGradients {
     stops: [0.0, 0.55, 1.0],
   );
 
+  /// The card surface of the dark appearance: a navy pane lit slightly from
+  /// the top-left, so cards read as glass instead of flat boxes.
+  static const LinearGradient glassSurface = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF1C1F40), Color(0xFF14162D), Color(0xFF111329)],
+    stops: [0.0, 0.55, 1.0],
+  );
+
   static const LinearGradient danger = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -295,7 +320,8 @@ const String kAppFontFamily = 'PlusJakartaSans';
 
 /// The card surface with the soft shadow and hairline border used on every
 /// screen. [color], [borderColor] and [shadow] default to the active palette;
-/// [showBorder] false draws no border.
+/// [showBorder] false draws no border. Without a [color], the dark appearance
+/// draws the card as a lit glass pane ([AppGradients.glassSurface]).
 BoxDecoration appCardDecoration({
   double radius = AppRadii.lg,
   Color? color,
@@ -303,8 +329,10 @@ BoxDecoration appCardDecoration({
   bool showBorder = true,
   List<BoxShadow>? shadow,
 }) {
+  final glass = color == null && AppColors.isDark;
   return BoxDecoration(
-    color: color ?? AppColors.surface,
+    color: glass ? null : color ?? AppColors.surface,
+    gradient: glass ? AppGradients.glassSurface : null,
     borderRadius: BorderRadius.circular(radius),
     border: showBorder
         ? Border.all(color: borderColor ?? AppColors.border)
@@ -454,10 +482,7 @@ abstract final class AppTheme {
               : p.muted,
         ),
         suffixIconColor: p.muted,
-        labelStyle: TextStyle(
-          color: p.muted,
-          fontWeight: FontWeight.w600,
-        ),
+        labelStyle: TextStyle(color: p.muted, fontWeight: FontWeight.w600),
         floatingLabelStyle: WidgetStateTextStyle.resolveWith(
           (states) => TextStyle(
             color: states.contains(WidgetState.error)
@@ -466,19 +491,13 @@ abstract final class AppTheme {
             fontWeight: FontWeight.w700,
           ),
         ),
-        hintStyle: TextStyle(
-          color: p.hint,
-          fontWeight: FontWeight.w500,
-        ),
+        hintStyle: TextStyle(color: p.hint, fontWeight: FontWeight.w500),
         helperStyle: TextStyle(color: p.muted, fontSize: 12),
         errorStyle: const TextStyle(
           color: AppColors.danger,
           fontWeight: FontWeight.w600,
         ),
-        prefixStyle: TextStyle(
-          color: p.inkSoft,
-          fontWeight: FontWeight.w700,
-        ),
+        prefixStyle: TextStyle(color: p.inkSoft, fontWeight: FontWeight.w700),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -659,11 +678,7 @@ abstract final class AppTheme {
           color: p.muted,
         ),
       ),
-      dividerTheme: DividerThemeData(
-        color: p.border,
-        thickness: 1,
-        space: 1,
-      ),
+      dividerTheme: DividerThemeData(color: p.border, thickness: 1, space: 1),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: AppColors.primary,
         linearTrackColor: p.primarySoft,
@@ -712,9 +727,8 @@ abstract final class AppTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? Colors.white
-              : p.muted,
+          (states) =>
+              states.contains(WidgetState.selected) ? Colors.white : p.muted,
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
@@ -819,11 +833,7 @@ abstract final class AppTheme {
       titleSmall: base.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
       bodyLarge: base.copyWith(fontSize: 16, height: 1.45),
       bodyMedium: base.copyWith(fontSize: 14, height: 1.45),
-      bodySmall: base.copyWith(
-        fontSize: 12.5,
-        height: 1.4,
-        color: p.muted,
-      ),
+      bodySmall: base.copyWith(fontSize: 12.5, height: 1.4, color: p.muted),
       labelLarge: base.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
       labelMedium: base.copyWith(fontSize: 12.5, fontWeight: FontWeight.w700),
       labelSmall: base.copyWith(

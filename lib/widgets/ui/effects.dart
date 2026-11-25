@@ -321,6 +321,265 @@ class _SheenBorderPainter extends CustomPainter {
       oldDelegate.radius != radius || oldDelegate.strength != strength;
 }
 
+/// Draws the light-catching glass edge of [_SheenBorderPainter] over [child],
+/// for example on the cards of the dark appearance.
+class SheenBorder extends StatelessWidget {
+  const SheenBorder({
+    required this.child,
+    required this.radius,
+    this.strength = 0.06,
+    super.key,
+  });
+
+  final Widget child;
+  final double radius;
+  final double strength;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      foregroundPainter: _SheenBorderPainter(
+        radius: radius,
+        strength: strength,
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Tilts its child in 3D towards the finger while it is touched, with a soft
+/// glare following the finger, then springs back flat.
+///
+/// It only listens to raw pointer events, so it never competes with the
+/// scroll view or with the buttons inside it.
+class TiltOnTouch extends StatefulWidget {
+  const TiltOnTouch({
+    required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(AppRadii.xl)),
+    this.maxAngle = 0.08,
+    this.glare = true,
+    super.key,
+  });
+
+  final Widget child;
+
+  /// The shape of the child, so the glare stays inside it.
+  final BorderRadius borderRadius;
+
+  /// Largest tilt in radians.
+  final double maxAngle;
+  final bool glare;
+
+  @override
+  State<TiltOnTouch> createState() => _TiltOnTouchState();
+}
+
+class _TiltOnTouchState extends State<TiltOnTouch> {
+  Offset _tilt = Offset.zero;
+  bool _touching = false;
+
+  void _follow(PointerEvent event) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final local = box.globalToLocal(event.position);
+    setState(() {
+      _touching = true;
+      _tilt = Offset(
+        (local.dx / box.size.width * 2 - 1).clamp(-1.0, 1.0),
+        (local.dy / box.size.height * 2 - 1).clamp(-1.0, 1.0),
+      );
+    });
+  }
+
+  void _release(PointerEvent event) {
+    setState(() {
+      _touching = false;
+      _tilt = Offset.zero;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      return widget.child;
+    }
+
+    return Listener(
+      onPointerDown: _follow,
+      onPointerMove: _follow,
+      onPointerUp: _release,
+      onPointerCancel: _release,
+      child: TweenAnimationBuilder<Offset>(
+        tween: Tween<Offset>(begin: Offset.zero, end: _tilt),
+        duration: Duration(milliseconds: _touching ? 140 : 650),
+        curve: _touching ? Curves.easeOut : Curves.elasticOut,
+        child: widget.child,
+        builder: (context, tilt, child) {
+          final transform = Matrix4.identity()
+            ..setEntry(3, 2, 0.0011)
+            ..rotateX(tilt.dy * widget.maxAngle)
+            ..rotateY(-tilt.dx * widget.maxAngle);
+          final strength = (tilt.distance / 1.4).clamp(0.0, 1.0);
+
+          return Transform(
+            alignment: Alignment.center,
+            transform: transform,
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                child!,
+                if (widget.glare && strength > 0.01)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ClipRRect(
+                        borderRadius: widget.borderRadius,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: RadialGradient(
+                              center: Alignment(tilt.dx, tilt.dy),
+                              radius: 0.95,
+                              colors: [
+                                Colors.white.withValues(alpha: 0.2 * strength),
+                                Colors.white.withValues(alpha: 0),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// A gradient ring that slowly turns around [child], with a soft glow, for
+/// example around a profile photo.
+class SpinningRing extends StatefulWidget {
+  const SpinningRing({
+    required this.child,
+    this.colors = const [
+      AppColors.spark,
+      AppColors.lilac,
+      AppColors.pink,
+      AppColors.spark,
+    ],
+    this.thickness = 3,
+    this.gap = 4,
+    this.period = const Duration(seconds: 7),
+    this.glow = true,
+    super.key,
+  });
+
+  final Widget child;
+  final List<Color> colors;
+  final double thickness;
+
+  /// Space between the ring and the child.
+  final double gap;
+  final Duration period;
+  final bool glow;
+
+  @override
+  State<SpinningRing> createState() => _SpinningRingState();
+}
+
+class _SpinningRingState extends State<SpinningRing>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.period,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduceMotion) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _SpinningRingPainter(
+        animation: _controller,
+        colors: widget.colors,
+        thickness: widget.thickness,
+        glow: widget.glow,
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(widget.thickness + widget.gap),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class _SpinningRingPainter extends CustomPainter {
+  _SpinningRingPainter({
+    required this.animation,
+    required this.colors,
+    required this.thickness,
+    required this.glow,
+  }) : super(repaint: animation);
+
+  final Animation<double> animation;
+  final List<Color> colors;
+  final double thickness;
+  final bool glow;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = (math.min(size.width, size.height) - thickness) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final shader = SweepGradient(
+      colors: colors,
+      transform: GradientRotation(animation.value * 2 * math.pi),
+    ).createShader(rect);
+
+    if (glow) {
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = thickness * 2.2
+          ..shader = shader
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
+      );
+    }
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = thickness
+        ..shader = shader,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SpinningRingPainter oldDelegate) =>
+      oldDelegate.colors != colors ||
+      oldDelegate.thickness != thickness ||
+      oldDelegate.glow != glow;
+}
+
 /// Frosted glass: tints whatever is behind it lightly and, with [blur] above
 /// zero, blurs it.
 ///

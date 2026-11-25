@@ -168,3 +168,12 @@ String budgetDaysLeftLabel(Budget budget, DateTime now) {
 
 /// Formats a ringgit amount, for example "RM 12.50".
 String formatRinggit(double amount) => 'RM ${amount.toStringAsFixed(2)}';
+
+/// Brighter gradient for each status, for rings drawn on the dark aurora.
+List<Color> spendingStatusHeroGradient(SpendingStatus status) {
+  return switch (status) {
+    SpendingStatus.safe => const [AppColors.lilac, AppColors.spark],
+    SpendingStatus.warning => const [Color(0xFFFDE68A), Color(0xFFF59E0B)],
+    SpendingStatus.exceeded => const [Color(0xFFFDA4AF), Color(0xFFF43F5E)],
+  };
+}

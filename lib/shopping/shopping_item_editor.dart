@@ -125,55 +125,33 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
   Widget build(BuildContext context) {
     final isNew = widget.existingItem == null;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        24,
-        0,
-        24,
-        24 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: SingleChildScrollView(
-        child: Form(
+    return SheetBody(
+      children: [
+        Form(
           key: _formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  GradientIconTile(
-                    icon: isNew
-                        ? Icons.add_shopping_cart_rounded
-                        : Icons.edit_note_rounded,
-                    colors: AppColors.iris,
-                    size: 48,
+              SheetHeader(
+                icon: isNew
+                    ? Icons.add_shopping_cart_rounded
+                    : Icons.edit_note_rounded,
+                title: isNew ? 'Add potential purchase' : 'Update item',
+                subtitle:
+                    'This is a planned purchase only. It will not record an '
+                    'actual expense.',
+                // Follows the price and the quantity as they are typed.
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([
+                    _priceController,
+                    _quantityController,
+                  ]),
+                  builder: (context, _) => _LineTotal(
+                    price: double.tryParse(_priceController.text.trim()),
+                    quantity: int.tryParse(_quantityController.text.trim()),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isNew ? 'Add potential purchase' : 'Update item',
-                          style: const TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'This is a planned purchase only. It will not record an actual expense.',
-                          style: TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
               if (widget.scanNotice != null) ...[
                 const SizedBox(height: 14),
@@ -246,6 +224,56 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// The price times the quantity, on the sheet's header.
+class _LineTotal extends StatelessWidget {
+  const _LineTotal({required this.price, required this.quantity});
+
+  final double? price;
+  final int? quantity;
+
+  @override
+  Widget build(BuildContext context) {
+    final price = this.price;
+    final quantity = this.quantity;
+    final total = price != null && price.isFinite && price > 0
+        ? price * (quantity ?? 0)
+        : 0.0;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(AppRadii.sm + 2),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+      ),
+      child: Row(
+        children: [
+          Text(
+            'Line total',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.72),
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const Spacer(),
+          AnimatedAmount(
+            value: total,
+            duration: const Duration(milliseconds: 400),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.6,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ),
     );
   }

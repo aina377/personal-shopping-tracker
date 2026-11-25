@@ -52,6 +52,8 @@ void main() {
       -300,
       scrollable: find.byType(Scrollable).first,
     );
+    // Lays out the scrolled position before tapping it.
+    await tester.pump();
     await tester.tap(find.text('Select a category'));
     await tester.pumpAndSettle();
 

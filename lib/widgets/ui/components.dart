@@ -229,13 +229,18 @@ class StatusPill extends StatelessWidget {
             Icon(icon, size: dense ? 13 : 15, color: color),
             SizedBox(width: dense ? 4 : 5),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: dense ? 11 : 12.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.1,
+          // Shrinks with an ellipsis rather than overflowing a narrow row.
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: dense ? 11 : 12.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.1,
+              ),
             ),
           ),
         ],
@@ -589,7 +594,7 @@ class SoftCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderRadius = BorderRadius.circular(radius);
-    final card = DecoratedBox(
+    Widget card = DecoratedBox(
       decoration: appCardDecoration(
         radius: radius,
         color: color,
@@ -605,6 +610,11 @@ class SoftCard extends StatelessWidget {
         ),
       ),
     );
+
+    // The glass pane of the dark appearance catches the light on its edge.
+    if (color == null && AppColors.isDark) {
+      card = SheenBorder(radius: radius, child: card);
+    }
 
     if (onTap == null) return card;
     return Pressable(scale: 0.98, child: card);
@@ -1012,4 +1022,95 @@ String greetingFor(DateTime now) {
   if (hour >= 5 && hour < 12) return 'Good morning';
   if (hour >= 12 && hour < 18) return 'Good afternoon';
   return 'Good evening';
+}
+
+/// Small upper-case label above a group of cards, for example "ACCOUNT".
+class GroupLabel extends StatelessWidget {
+  const GroupLabel(this.text, {this.danger = false, this.trailing, super.key});
+
+  final String text;
+  final bool danger;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text.toUpperCase(),
+              style: TextStyle(
+                color: danger ? AppColors.dangerText : AppColors.muted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.4,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+/// Draws a dashed rounded outline over [child], for empty slots such as
+/// "Add a weekly target" or "Attach receipt photo".
+class DashedOutline extends StatelessWidget {
+  const DashedOutline({
+    required this.child,
+    this.color,
+    this.radius = AppRadii.lg,
+    super.key,
+  });
+
+  final Widget child;
+
+  /// The brand indigo, softened, unless given.
+  final Color? color;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      foregroundPainter: _DashedOutlinePainter(
+        color: color ?? AppColors.primary.withValues(alpha: 0.45),
+        radius: radius,
+      ),
+      child: child,
+    );
+  }
+}
+
+class _DashedOutlinePainter extends CustomPainter {
+  const _DashedOutlinePainter({required this.color, required this.radius});
+
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(0.75),
+          Radius.circular(radius),
+        ),
+      );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = color;
+    for (final metric in path.computeMetrics()) {
+      for (var distance = 0.0; distance < metric.length; distance += 11) {
+        canvas.drawPath(metric.extractPath(distance, distance + 6), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedOutlinePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.radius != radius;
 }

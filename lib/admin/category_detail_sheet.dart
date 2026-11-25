@@ -33,124 +33,134 @@ class _CategoryDetailSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SheetBody(
+      children: [
+        _DetailHero(category: category),
+        const SizedBox(height: 18),
+        SoftCard(
+          color: AppColors.surfaceAlt,
+          shadow: const [],
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Column(
+            children: [
+              _DetailRow(
+                icon: Icons.notes_rounded,
+                label: 'Description',
+                value: category.description.isEmpty
+                    ? 'No description'
+                    : category.description,
+                muted: category.description.isEmpty,
+              ),
+              Divider(height: 1, color: adminBorder),
+              _KeywordsRow(keywords: category.keywords),
+              Divider(height: 1, color: adminBorder),
+              _DetailRow(
+                icon: Icons.event_available_rounded,
+                label: 'Created',
+                value: formatAdminDateTime(category.createdAt),
+              ),
+              Divider(height: 1, color: adminBorder),
+              _DetailRow(
+                icon: Icons.update_rounded,
+                label: 'Last updated',
+                value: formatAdminDateTime(category.updatedAt),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        Row(
           children: [
-            GradientHeroCard(
-              gradient: AppGradients.admin,
-              glowColor: AppColors.midnight,
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
-              child: Column(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(32),
-                      boxShadow: AppShadows.glow(adminAccent, strength: 0.3),
-                    ),
-                    child: CategoryBadge(iconName: category.icon, size: 80),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.of(context).pop(CategoryDetailAction.delete),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.dangerText,
+                  side: BorderSide(
+                    color: AppColors.danger.withValues(alpha: 0.35),
+                    width: 1.3,
                   ),
-                  const SizedBox(height: 16),
-                  Text(
-                    category.categoryName,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                      letterSpacing: -0.6,
-                    ),
-                  ),
-                  if (category.isDefault) ...[
-                    const SizedBox(height: 10),
-                    StatusPill(
-                      label: 'Default category',
-                      color: AppColors.tealText,
-                      icon: Icons.verified_rounded,
-                      solid: true,
-                      dense: true,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 22),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceAlt,
-                borderRadius: BorderRadius.circular(AppRadii.lg),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                children: [
-                  _DetailRow(
-                    icon: Icons.notes_rounded,
-                    label: 'Description',
-                    value: category.description.isEmpty
-                        ? 'No description'
-                        : category.description,
-                    muted: category.description.isEmpty,
-                  ),
-                  Divider(height: 1, color: adminBorder),
-                  _KeywordsRow(keywords: category.keywords),
-                  Divider(height: 1, color: adminBorder),
-                  _DetailRow(
-                    icon: Icons.event_available_rounded,
-                    label: 'Created',
-                    value: formatAdminDateTime(category.createdAt),
-                  ),
-                  Divider(height: 1, color: adminBorder),
-                  _DetailRow(
-                    icon: Icons.update_rounded,
-                    label: 'Last updated',
-                    value: formatAdminDateTime(category.updatedAt),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 22),
-            Row(
-              children: [
-                Expanded(
-                  child: GradientButton(
-                    label: 'Edit',
-                    icon: Icons.edit_rounded,
-                    height: 52,
-                    onPressed: () =>
-                        Navigator.of(context).pop(CategoryDetailAction.edit),
-                  ),
+                  minimumSize: const Size.fromHeight(54),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () =>
-                        Navigator.of(context).pop(CategoryDetailAction.delete),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.danger,
-                      side: BorderSide(
-                        color: AppColors.danger.withValues(alpha: 0.3),
-                        width: 1.3,
-                      ),
-                      minimumSize: const Size.fromHeight(52),
-                    ),
-                    icon: const Icon(Icons.delete_outline_rounded),
-                    label: const Text('Delete'),
-                  ),
+                icon: const Icon(Icons.delete_outline_rounded),
+                label: const Text('Delete'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: GradientButton(
+                label: 'Edit',
+                icon: Icons.edit_rounded,
+                height: 54,
+                onPressed: () =>
+                    Navigator.of(context).pop(CategoryDetailAction.edit),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
+/// The category as students see it, on the midnight aurora. The badge tilts
+/// towards the finger.
+class _DetailHero extends StatelessWidget {
+  const _DetailHero({required this.category});
+
+  final Category category;
+
+  @override
+  Widget build(BuildContext context) {
+    return AuroraBackground(
+      animate: false,
+      gradient: AppGradients.admin,
+      blobs: AuroraBlob.midnight,
+      borderRadius: BorderRadius.circular(AppRadii.xl),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+        child: Column(
+          children: [
+            TiltOnTouch(
+              maxAngle: 0.3,
+              borderRadius: BorderRadius.circular(32),
+              child: Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(32),
+                  boxShadow: AppShadows.glow(adminAccent, strength: 0.35),
                 ),
-              ],
+                child: CategoryBadge(iconName: category.icon, size: 80),
+              ),
             ),
-            const SizedBox(height: 6),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Close'),
+            const SizedBox(height: 14),
+            Text(
+              category.categoryName,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                letterSpacing: -0.6,
+              ),
             ),
+            if (category.isDefault) ...[
+              const SizedBox(height: 10),
+              StatusPill(
+                label: 'Default category',
+                color: AppColors.tealText,
+                icon: Icons.verified_rounded,
+                solid: true,
+                dense: true,
+              ),
+            ],
           ],
         ),
       ),

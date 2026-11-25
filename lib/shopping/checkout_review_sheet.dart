@@ -148,10 +148,12 @@ class _CheckoutReviewSheetState extends State<_CheckoutReviewSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: SectionHeader(
-                '${_lines.length} '
-                '${_lines.length == 1 ? 'item' : 'items'} found',
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: SheetHeader(
+                icon: Icons.auto_awesome_rounded,
+                title:
+                    '${_lines.length} '
+                    '${_lines.length == 1 ? 'item' : 'items'} found',
                 subtitle:
                     'From ${widget.screenshots} '
                     '${widget.screenshots == 1 ? 'screenshot' : 'screenshots'}. '
@@ -252,10 +254,14 @@ class _LineTile extends StatelessWidget {
         onTap: onTap,
         padding: const EdgeInsets.fromLTRB(4, 10, 14, 10),
         color: line.selected ? null : AppColors.surfaceAlt,
+        borderColor: line.selected
+            ? AppColors.primary.withValues(alpha: 0.5)
+            : AppColors.border,
         child: Row(
           children: [
             Checkbox(
               value: line.selected,
+              shape: const CircleBorder(),
               onChanged: (value) => onToggle(value ?? false),
             ),
             Expanded(

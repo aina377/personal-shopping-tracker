@@ -1,7 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../theme/app_theme.dart';
+import '../widgets/ui/ui.dart';
 import 'account_deletion_service.dart';
 
 /// UCD005 user interface flow: warn, re-authenticate, then delete.
@@ -30,27 +30,17 @@ Future<bool> runDeleteAccountFlow(BuildContext context) async {
 Future<bool?> _confirmDeletion(BuildContext context) {
   return showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Delete account?'),
-      content: const Text(
-        'This permanently deletes your account and all of your data: your '
-        'expenses, budgets, shopping list and notifications. This cannot be '
-        'undone.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFE11D48),
-            minimumSize: const Size(96, 46),
-          ),
-          child: const Text('Continue'),
-        ),
-      ],
+    builder: (dialogContext) => AppDialog(
+      icon: Icons.warning_amber_rounded,
+      danger: true,
+      title: 'Delete account?',
+      message:
+          'This permanently deletes your account and all of your data: your '
+          'expenses, budgets, shopping list and notifications. This cannot be '
+          'undone.',
+      confirmLabel: 'Continue',
+      onConfirm: () => Navigator.pop(dialogContext, true),
+      onCancel: () => Navigator.pop(dialogContext, false),
     ),
   );
 }
@@ -126,73 +116,68 @@ class _ReauthenticationDialogState extends State<_ReauthenticationDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Confirm it is you'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            widget.usesPassword
-                ? 'Enter your password to delete your account permanently.'
-                : 'You signed in with Google, so there is no password to '
-                      'confirm. Sign in with Google once more to delete your '
-                      'account permanently.',
-            style: const TextStyle(fontSize: 14),
-          ),
-          if (widget.usesPassword) ...[
-            const SizedBox(height: 16),
-            TextField(
-              controller: _passwordController,
-              enabled: !_deleting,
-              obscureText: true,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: 'Password',
-                prefixIcon: Icon(Icons.lock_outline),
-                fillColor: AppColors.surfaceAlt,
-              ),
+    return AppDialog(
+      icon: Icons.verified_user_rounded,
+      danger: true,
+      title: 'Confirm it is you',
+      message: widget.usesPassword
+          ? 'Enter your password to delete your account permanently.'
+          : 'You signed in with Google, so there is no password to confirm. '
+                'Sign in with Google once more to delete your account '
+                'permanently.',
+      content: !widget.usesPassword && _errorMessage == null && !_deleting
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.usesPassword)
+                  TextField(
+                    controller: _passwordController,
+                    enabled: !_deleting,
+                    obscureText: true,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      fillColor: AppColors.surfaceAlt,
+                    ),
+                  ),
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.dangerText,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                if (_deleting) ...[
+                  const SizedBox(height: 16),
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Deleting your data...',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.muted, fontSize: 12),
+                  ),
+                ],
+              ],
             ),
-          ],
-          if (_errorMessage != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              _errorMessage!,
-              style: TextStyle(color: Colors.red.shade700, fontSize: 13),
-            ),
-          ],
-          if (_deleting) ...[
-            const SizedBox(height: 20),
-            const LinearProgressIndicator(),
-            const SizedBox(height: 8),
-            const Text(
-              'Deleting your data...',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
-            ),
-          ],
-        ],
-      ),
-      actions: [
-        // Cancel deletes nothing (UCD005 alternative course).
-        TextButton(
-          onPressed: _deleting ? null : () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton.icon(
-          onPressed: _deleting ? null : _delete,
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFE11D48),
-            minimumSize: const Size(96, 46),
-          ),
-          icon: Icon(
-            widget.usesPassword ? Icons.delete_forever : Icons.login,
-            size: 18,
-          ),
-          label: Text(
-            widget.usesPassword ? 'Delete account' : 'Continue with Google',
-          ),
-        ),
-      ],
+      confirmLabel: widget.usesPassword
+          ? 'Delete account'
+          : 'Continue with Google',
+      confirmIcon: widget.usesPassword
+          ? Icons.delete_forever_rounded
+          : Icons.login_rounded,
+      onConfirm: _deleting ? null : _delete,
+      // Cancel deletes nothing (UCD005 alternative course).
+      onCancel: () {
+        if (!_deleting) Navigator.pop(context, false);
+      },
     );
   }
 }

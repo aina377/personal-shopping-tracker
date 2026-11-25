@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/receipt_service.dart';
 import 'ui/ui.dart';
@@ -28,10 +27,8 @@ class ReceiptPhotoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
+    return SoftCard(
       padding: const EdgeInsets.all(16),
-      decoration: appCardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -221,7 +218,8 @@ class _Placeholder extends StatelessWidget {
   }
 }
 
-/// The receipt photo full screen, pinch to zoom.
+/// The receipt photo full screen, pinch to zoom, with a glass back button
+/// floating over it.
 class ReceiptViewerPage extends StatelessWidget {
   const ReceiptViewerPage({required this.bytes, super.key});
 
@@ -229,21 +227,100 @@ class ReceiptViewerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: const Text('Receipt'),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
       ),
-      body: SafeArea(
-        child: Center(
-          child: InteractiveViewer(
-            minScale: 1,
-            maxScale: 6,
-            child: Image.memory(bytes, fit: BoxFit.contain),
-          ),
+      child: Scaffold(
+        backgroundColor: AppColors.nightDeep,
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: SafeArea(
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 6,
+                  child: Center(
+                    child: Image.memory(bytes, fit: BoxFit.contain),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Row(
+                    children: [
+                      GlassIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: 'Close',
+                        size: 42,
+                        onPressed: () => Navigator.maybePop(context),
+                      ),
+                      const Expanded(
+                        child: Text(
+                          'Receipt',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 42),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const Positioned(
+              left: 0,
+              right: 0,
+              bottom: 18,
+              child: SafeArea(
+                top: false,
+                child: IgnorePointer(child: Center(child: _ZoomHint())),
+              ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+class _ZoomHint extends StatelessWidget {
+  const _ZoomHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.night.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.pinch_rounded, size: 17, color: AppColors.spark),
+          SizedBox(width: 8),
+          Text(
+            'Pinch to zoom',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }

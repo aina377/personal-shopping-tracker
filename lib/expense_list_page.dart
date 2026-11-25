@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'add_expense_page.dart';
 import 'expense_detail_page.dart';
 import 'models/category_catalogue.dart';
 import 'models/expense.dart';
+import 'services/budget_summary.dart' show formatRinggit;
 import 'services/expense_service.dart';
 import 'widgets/category_badge.dart';
 import 'widgets/category_catalogue_builder.dart';
 import 'widgets/ui/ui.dart';
 
 /// UCD008 View Expense, with the date range and category filters from
-/// alternative course 1.3 and a search by item name.
+/// alternative course 1.3 and a search by item name. Purchases are grouped
+/// by day; swiping a row edits or deletes it.
 class ExpenseListPage extends StatefulWidget {
   const ExpenseListPage({
     required this.studentId,
@@ -125,48 +128,32 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
     final selected = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.75,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(8, 0, 8, 12),
-                child: SectionHeader(
-                  'Filter by category',
-                  subtitle: 'Only the categories you have used are listed.',
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+        ),
+        child: SheetBody(
+          children: [
+            const SheetHeader(
+              icon: Icons.category_rounded,
+              title: 'Filter by category',
+              subtitle: 'Only the categories you have used are listed.',
+            ),
+            const SizedBox(height: 16),
+            for (final category in categories)
+              SheetOption(
+                leading: CategoryBadge(
+                  iconName: catalogue.iconNameFor(categoryName: category),
+                  size: 42,
                 ),
+                title: category,
+                selected: _categoryName == category,
+                onTap: () => Navigator.pop(context, category),
               ),
-              for (final category in categories)
-                ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadii.md),
-                  ),
-                  selected: _categoryName == category,
-                  selectedTileColor: AppColors.primaryTint,
-                  leading: CategoryBadge(
-                    iconName: catalogue.iconNameFor(categoryName: category),
-                    size: 42,
-                  ),
-                  title: Text(category),
-                  trailing: _categoryName == category
-                      ? const Icon(
-                          Icons.check_circle_rounded,
-                          color: AppColors.primary,
-                        )
-                      : null,
-                  onTap: () => Navigator.pop(context, category),
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
-
     if (selected == null) return;
     setState(() => _categoryName = selected);
   }
@@ -218,32 +205,13 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
   Future<void> _deleteExpense(Expense expense) async {
     final shouldDelete = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        icon: const GradientIconTile(
-          icon: Icons.delete_outline_rounded,
-          colors: AppColors.rose,
-          size: 56,
-          circle: true,
-        ),
-        title: const Text('Delete expense?'),
-        content: Text(
-          'Remove "${expense.itemName}" from your expenses?',
-          textAlign: TextAlign.center,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              minimumSize: const Size(96, 46),
-            ),
-            child: const Text('Delete'),
-          ),
-        ],
+      builder: (context) => AppDialog(
+        icon: Icons.delete_outline_rounded,
+        danger: true,
+        title: 'Delete expense?',
+        message: 'Remove "${expense.itemName}" from your expenses?',
+        confirmLabel: 'Delete',
+        onConfirm: () => Navigator.pop(context, true),
       ),
     );
 
@@ -271,250 +239,184 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
   }
 
   Widget _buildScaffold(BuildContext context, CategoryCatalogue catalogue) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const AppPageTitle('Expenses', overline: 'Spending'),
-      ),
+    return StreamBuilder<List<Expense>>(
+      stream: _expensesStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _page(
+            slivers: const [
+              _ListMessage(
+                icon: Icons.cloud_off_rounded,
+                title: 'Unable to load expenses.',
+                colors: AppColors.rose,
+              ),
+            ],
+          );
+        }
+        if (!snapshot.hasData) {
+          return _page(
+            slivers: const [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.only(top: 40),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ),
+            ],
+          );
+        }
+
+        final allExpenses = snapshot.data!;
+
+        if (allExpenses.isEmpty) {
+          return _page(
+            slivers: const [
+              _ListMessage(
+                icon: Icons.receipt_long_rounded,
+                title: 'No expenses recorded yet.',
+                message: 'Add your first purchase to start tracking.',
+              ),
+            ],
+          );
+        }
+
+        final expenses = _applyFilters(allExpenses);
+        final days = _groupByDay(expenses);
+
+        return _page(
+          hero: _ExpensesHero(
+            expenses: expenses,
+            filtered: _hasFilter,
+            searchController: _searchController,
+            hasQuery: _query.isNotEmpty,
+            onQueryChanged: (value) =>
+                setState(() => _query = value.trim().toLowerCase()),
+            onClearSearch: _clearSearch,
+            dateRange: _dateRange,
+            categoryName: _categoryName,
+            onPickDateRange: _pickDateRange,
+            onPickCategory: () =>
+                _pickCategory(_usedCategories(allExpenses), catalogue),
+            onClearDateRange: () => setState(() => _dateRange = null),
+            onClearCategory: () => setState(() => _categoryName = null),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: _hasFilter
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: GroupLabel(
+                              '${expenses.length} of ${allExpenses.length} '
+                              'expenses',
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _clearFilters,
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            icon: const Icon(
+                              Icons.filter_alt_off_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('Clear all'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : const Padding(
+                      padding: EdgeInsets.only(bottom: 14),
+                      child: _SwipeHint(),
+                    ),
+            ),
+            if (expenses.isEmpty)
+              _ListMessage(
+                icon: Icons.search_off_rounded,
+                colors: AppColors.amber,
+                title: _query.isNotEmpty
+                    ? 'No expenses match your search.'
+                    : 'No expenses match your filters.',
+              )
+            else
+              SliverList.builder(
+                itemCount: days.length,
+                itemBuilder: (context, index) {
+                  final day = days[index];
+                  return FadeSlideIn(
+                    key: ValueKey(day.day),
+                    delay: FadeSlideIn.stagger(index, stepMs: 70),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 18),
+                      child: _DayGroup(
+                        day: day,
+                        catalogue: catalogue,
+                        onOpen: _openExpenseDetails,
+                        onEdit: _openExpenseEditor,
+                        onDelete: _deleteExpense,
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _page({Widget? hero, required List<Widget> slivers}) {
+    return AuroraScrollPage(
+      title: 'Expenses',
+      overline: 'Spending',
+      hero: hero,
+      // Room for the add button over the last row.
+      bodyPadding: const EdgeInsets.fromLTRB(20, 22, 20, 110),
       floatingActionButton: GradientFab(
         label: 'Add expense',
         onPressed: _openExpenseEditor,
       ),
-      body: StreamBuilder<List<Expense>>(
-        stream: _expensesStream,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const _ListMessage(
-              icon: Icons.cloud_off_rounded,
-              title: 'Unable to load expenses.',
-              colors: AppColors.rose,
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final allExpenses = snapshot.data!;
-
-          if (allExpenses.isEmpty) {
-            return const _ListMessage(
-              icon: Icons.receipt_long_rounded,
-              title: 'No expenses recorded yet.',
-              message: 'Add your first purchase to start tracking.',
-            );
-          }
-
-          final expenses = _applyFilters(allExpenses);
-
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                child: _SummaryStrip(
-                  count: expenses.length,
-                  total: Expense.totalOf(expenses),
-                  filtered: _hasFilter,
-                  allCount: allExpenses.length,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                child: TextField(
-                  controller: _searchController,
-                  textInputAction: TextInputAction.search,
-                  onChanged: (value) =>
-                      setState(() => _query = value.trim().toLowerCase()),
-                  decoration: InputDecoration(
-                    hintText: 'Search by item name',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear search',
-                            onPressed: _clearSearch,
-                            icon: const Icon(Icons.close_rounded),
-                          ),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 15),
-                  ),
-                ),
-              ),
-              _FilterBar(
-                dateRange: _dateRange,
-                categoryName: _categoryName,
-                onPickDateRange: _pickDateRange,
-                onPickCategory: () =>
-                    _pickCategory(_usedCategories(allExpenses), catalogue),
-                onClearDateRange: () => setState(() => _dateRange = null),
-                onClearCategory: () => setState(() => _categoryName = null),
-              ),
-              if (_hasFilter)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 12, 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${expenses.length} of ${allExpenses.length} expenses'
-                          '  -  RM ${Expense.totalOf(expenses).toStringAsFixed(2)}',
-                          style: TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      TextButton.icon(
-                        onPressed: _clearFilters,
-                        icon: const Icon(
-                          Icons.filter_alt_off_rounded,
-                          size: 18,
-                        ),
-                        label: const Text('Clear all'),
-                      ),
-                    ],
-                  ),
-                ),
-              Expanded(
-                child: expenses.isEmpty
-                    ? _ListMessage(
-                        icon: Icons.search_off_rounded,
-                        colors: AppColors.amber,
-                        title: _query.isNotEmpty
-                            ? 'No expenses match your search.'
-                            : 'No expenses match your filters.',
-                      )
-                    : ListView.separated(
-                        padding: EdgeInsets.fromLTRB(
-                          20,
-                          8,
-                          20,
-                          110 + MediaQuery.paddingOf(context).bottom,
-                        ),
-                        itemCount: expenses.length,
-                        separatorBuilder: (context, index) =>
-                            const SizedBox(height: 12),
-                        itemBuilder: (context, index) {
-                          final expense = expenses[index];
-                          final iconName = catalogue.iconNameFor(
-                            categoryId: expense.categoryId,
-                            categoryName: expense.categoryName,
-                          );
-                          return FadeSlideIn(
-                            key: ValueKey(expense.id),
-                            delay: FadeSlideIn.stagger(index),
-                            child: _ExpenseCard(
-                              expense: expense,
-                              categoryIconName: iconName,
-                              onTap: () =>
-                                  _openExpenseDetails(expense, iconName),
-                              onEdit: () => _openExpenseEditor(expense),
-                              onDelete: () => _deleteExpense(expense),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          );
-        },
-      ),
+      slivers: slivers,
     );
   }
 }
 
-/// Gradient strip with the number of expenses and their total.
-class _SummaryStrip extends StatelessWidget {
-  const _SummaryStrip({
-    required this.count,
-    required this.total,
+/// The expenses of one day, in the order they are listed.
+class _Day {
+  _Day(this.day);
+
+  final DateTime day;
+  final List<Expense> expenses = [];
+
+  double get total => Expense.totalOf(expenses);
+}
+
+/// Groups consecutive expenses by purchase day. The list is newest first, so
+/// each day appears once.
+List<_Day> _groupByDay(List<Expense> expenses) {
+  final days = <_Day>[];
+  for (final expense in expenses) {
+    final day = expense.purchaseDay;
+    if (days.isEmpty || days.last.day != day) days.add(_Day(day));
+    days.last.expenses.add(expense);
+  }
+  return days;
+}
+
+// --------------------------------------------------------------------- hero
+
+/// The total of what is listed, a glass search field and the filters, on the
+/// aurora.
+class _ExpensesHero extends StatelessWidget {
+  const _ExpensesHero({
+    required this.expenses,
     required this.filtered,
-    required this.allCount,
-  });
-
-  final int count;
-  final double total;
-  final bool filtered;
-  final int allCount;
-
-  @override
-  Widget build(BuildContext context) {
-    return GradientHeroCard(
-      radius: AppRadii.lg,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.account_balance_wallet_rounded,
-              color: AppColors.spark,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  filtered ? 'Total shown' : 'Total recorded',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.75),
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: AnimatedAmount(
-                    value: total,
-                    duration: const Duration(milliseconds: 900),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.8,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '$count',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Text(
-                count == 1 ? 'expense' : 'expenses',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.7),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({
+    required this.searchController,
+    required this.hasQuery,
+    required this.onQueryChanged,
+    required this.onClearSearch,
     required this.dateRange,
     required this.categoryName,
     required this.onPickDateRange,
@@ -523,6 +425,12 @@ class _FilterBar extends StatelessWidget {
     required this.onClearCategory,
   });
 
+  final List<Expense> expenses;
+  final bool filtered;
+  final TextEditingController searchController;
+  final bool hasQuery;
+  final ValueChanged<String> onQueryChanged;
+  final VoidCallback onClearSearch;
   final DateTimeRange? dateRange;
   final String? categoryName;
   final VoidCallback onPickDateRange;
@@ -532,198 +440,521 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final thisMonth = Expense.totalOf(
+      expenses.where(
+        (expense) =>
+            expense.dateTime.year == now.year &&
+            expense.dateTime.month == now.month,
+      ),
+    );
+    final scanned = expenses
+        .where((expense) => expense.source == ExpenseSource.receipt)
+        .length;
     final rangeLabel = dateRange == null
         ? 'Date range'
         : '${formatExpenseDate(dateRange!.start)} - '
               '${formatExpenseDate(dateRange!.end)}';
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-      child: Row(
-        children: [
-          Flexible(
-            child: FilterChip(
-              avatar: const Icon(Icons.date_range_rounded, size: 18),
-              label: Text(rangeLabel, overflow: TextOverflow.ellipsis),
-              selected: dateRange != null,
-              showCheckmark: false,
-              onSelected: (_) => onPickDateRange(),
-              onDeleted: dateRange == null ? null : onClearDateRange,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Flexible(
-            child: FilterChip(
-              avatar: const Icon(Icons.category_rounded, size: 18),
-              label: Text(
-                categoryName ?? 'Category',
-                overflow: TextOverflow.ellipsis,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FadeSlideIn(
+          delay: const Duration(milliseconds: 40),
+          child: Column(
+            children: [
+              Text(
+                filtered ? 'Total shown' : 'Total recorded',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.72),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              selected: categoryName != null,
-              showCheckmark: false,
-              onSelected: (_) => onPickCategory(),
-              onDeleted: categoryName == null ? null : onClearCategory,
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AnimatedAmount(
+                  value: Expense.totalOf(expenses),
+                  duration: const Duration(milliseconds: 900),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 38,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.4,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        FadeSlideIn(
+          delay: const Duration(milliseconds: 90),
+          child: GlassFactStrip(
+            facts: [
+              GlassFact(
+                icon: Icons.receipt_long_rounded,
+                label: expenses.length == 1 ? 'Expense' : 'Expenses',
+                value: '${expenses.length}',
+              ),
+              GlassFact(
+                icon: Icons.calendar_month_rounded,
+                label: 'This month',
+                value: formatRinggit(thisMonth),
+              ),
+              GlassFact(
+                icon: Icons.document_scanner_rounded,
+                label: 'From receipts',
+                value: '$scanned',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        FadeSlideIn(
+          delay: const Duration(milliseconds: 140),
+          child: GlassSearchField(
+            controller: searchController,
+            hintText: 'Search by item name',
+            hasText: hasQuery,
+            onChanged: onQueryChanged,
+            onClear: onClearSearch,
+          ),
+        ),
+        const SizedBox(height: 12),
+        FadeSlideIn(
+          delay: const Duration(milliseconds: 180),
+          child: Row(
+            children: [
+              Flexible(
+                child: _GlassFilterChip(
+                  icon: Icons.date_range_rounded,
+                  label: rangeLabel,
+                  selected: dateRange != null,
+                  onTap: onPickDateRange,
+                  onClear: onClearDateRange,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: _GlassFilterChip(
+                  icon: Icons.category_rounded,
+                  label: categoryName ?? 'Category',
+                  selected: categoryName != null,
+                  onTap: onPickCategory,
+                  onClear: onClearCategory,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A filter on the aurora: glass when off, white when on, with a cross that
+/// clears it.
+class _GlassFilterChip extends StatelessWidget {
+  const _GlassFilterChip({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    required this.onClear,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = selected ? AppColors.primaryDark : Colors.white;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Pressable(
+        scale: 0.96,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          decoration: BoxDecoration(
+            color: selected
+                ? Colors.white
+                : Colors.white.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: selected ? 1 : 0.18),
             ),
           ),
-        ],
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(30),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(12, 9, selected ? 6 : 14, 9),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 17, color: foreground),
+                    const SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: foreground,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (selected) ...[
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: 'Clear',
+                        child: InkWell(
+                          onTap: onClear,
+                          customBorder: const CircleBorder(),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
+                            child: Icon(
+                              Icons.cancel_rounded,
+                              size: 18,
+                              color: foreground.withValues(alpha: 0.7),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ] else ...[
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.expand_more_rounded,
+                        size: 18,
+                        color: foreground.withValues(alpha: 0.7),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
-class _ExpenseCard extends StatelessWidget {
-  const _ExpenseCard({
+// --------------------------------------------------------------------- list
+
+class _SwipeHint extends StatelessWidget {
+  const _SwipeHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(Icons.swipe_rounded, size: 16, color: AppColors.muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Swipe a purchase right to edit it, or left to delete it.',
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A day's heading and total, then its purchases in one card.
+class _DayGroup extends StatelessWidget {
+  const _DayGroup({
+    required this.day,
+    required this.catalogue,
+    required this.onOpen,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final _Day day;
+  final CategoryCatalogue catalogue;
+  final void Function(Expense expense, String iconName) onOpen;
+  final Future<void> Function([Expense? expense]) onEdit;
+  final Future<void> Function(Expense expense) onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _dayLabel(day.day),
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              Text(
+                'RM ${day.total.toStringAsFixed(2)}',
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        SoftCard(
+          padding: EdgeInsets.zero,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadii.lg),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                children: [
+                  for (var index = 0; index < day.expenses.length; index++) ...[
+                    if (index > 0) const Divider(indent: 74, endIndent: 16),
+                    _SwipeableExpense(
+                      expense: day.expenses[index],
+                      iconName: catalogue.iconNameFor(
+                        categoryId: day.expenses[index].categoryId,
+                        categoryName: day.expenses[index].categoryName,
+                      ),
+                      onOpen: onOpen,
+                      onEdit: onEdit,
+                      onDelete: onDelete,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One purchase. Swiping right edits it and swiping left deletes it after
+/// the usual confirmation; either way the row springs back, and the live list
+/// removes a deleted row itself.
+class _SwipeableExpense extends StatelessWidget {
+  const _SwipeableExpense({
     required this.expense,
-    required this.categoryIconName,
-    required this.onTap,
+    required this.iconName,
+    required this.onOpen,
     required this.onEdit,
     required this.onDelete,
   });
 
   final Expense expense;
-
-  /// Icon name of the expense's category, from the shared catalogue.
-  final String categoryIconName;
-  final VoidCallback onTap;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final String iconName;
+  final void Function(Expense expense, String iconName) onOpen;
+  final Future<void> Function([Expense? expense]) onEdit;
+  final Future<void> Function(Expense expense) onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return SoftCard(
-      onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(14, 14, 2, 14),
-      child: Row(
-        children: [
-          CategoryBadge(iconName: categoryIconName, size: 50),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        expense.itemName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                    ),
-                    // The expense's source used to be the avatar icon; a
-                    // small receipt mark keeps that information next to the
-                    // name.
-                    if (expense.source == ExpenseSource.receipt) ...[
-                      const SizedBox(width: 6),
-                      const Tooltip(
-                        message: 'Scanned from a receipt',
-                        child: Icon(
-                          Icons.document_scanner_rounded,
-                          size: 15,
-                          color: AppColors.cyan,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  expense.categoryName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: AppColors.inkSoft,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.schedule_rounded,
-                      size: 13,
-                      color: AppColors.muted,
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        '${formatExpenseDateTime(expense)}'
-                        '${expense.quantity > 1 ? '  ·  x${expense.quantity}' : ''}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            'RM ${expense.totalAmount.toStringAsFixed(2)}',
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              fontSize: 15,
-              color: AppColors.ink,
-              letterSpacing: -0.3,
-            ),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'Expense actions',
-            icon: Icon(Icons.more_vert_rounded, color: AppColors.muted),
-            onSelected: (value) {
-              if (value == 'edit') onEdit();
-              if (value == 'delete') onDelete();
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'edit',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.edit_rounded,
-                      size: 20,
-                      color: AppColors.primaryDeep,
-                    ),
-                    SizedBox(width: 12),
-                    Text('Edit'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'delete',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.delete_outline_rounded,
-                      size: 20,
-                      color: AppColors.danger,
-                    ),
-                    SizedBox(width: 12),
-                    Text('Delete', style: TextStyle(color: AppColors.danger)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
+    return Dismissible(
+      key: ValueKey('swipe-${expense.id}'),
+      background: const _SwipeBackground(
+        alignment: Alignment.centerLeft,
+        icon: Icons.edit_rounded,
+        label: 'Edit',
+        colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+      ),
+      secondaryBackground: const _SwipeBackground(
+        alignment: Alignment.centerRight,
+        icon: Icons.delete_outline_rounded,
+        label: 'Delete',
+        colors: [Color(0xFFFB7185), Color(0xFFE11D48)],
+      ),
+      confirmDismiss: (direction) async {
+        HapticFeedback.mediumImpact();
+        if (direction == DismissDirection.startToEnd) {
+          onEdit(expense);
+        } else {
+          await onDelete(expense);
+        }
+        return false;
+      },
+      child: _ExpenseRow(
+        expense: expense,
+        iconName: iconName,
+        onTap: () => onOpen(expense, iconName),
       ),
     );
   }
 }
 
+class _SwipeBackground extends StatelessWidget {
+  const _SwipeBackground({
+    required this.alignment,
+    required this.icon,
+    required this.label,
+    required this.colors,
+  });
+
+  final Alignment alignment;
+  final IconData icon;
+  final String label;
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final leading = alignment == Alignment.centerLeft;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: leading ? Alignment.centerLeft : Alignment.centerRight,
+          end: leading ? Alignment.centerRight : Alignment.centerLeft,
+          colors: colors,
+        ),
+      ),
+      child: Align(
+        alignment: alignment,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: Colors.white, size: 21),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExpenseRow extends StatelessWidget {
+  const _ExpenseRow({
+    required this.expense,
+    required this.iconName,
+    required this.onTap,
+  });
+
+  final Expense expense;
+
+  /// Icon name of the expense's category, from the shared catalogue.
+  final String iconName;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final details = [
+      expense.categoryName,
+      formatExpenseTime(expense),
+      if (expense.quantity > 1) 'x${expense.quantity}',
+    ].join('  ·  ');
+
+    return Material(
+      // Opaque, so the swipe background only shows where the row has moved.
+      color: AppColors.isDark ? const Color(0xFF181A35) : AppColors.surface,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 13, 16, 13),
+          child: Row(
+            children: [
+              CategoryBadge(iconName: iconName, size: 46),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            expense.itemName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        if (expense.source == ExpenseSource.receipt) ...[
+                          const SizedBox(width: 6),
+                          const Tooltip(
+                            message: 'Scanned from a receipt',
+                            child: Icon(
+                              Icons.document_scanner_rounded,
+                              size: 15,
+                              color: AppColors.cyan,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      details,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'RM ${expense.totalAmount.toStringAsFixed(2)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  color: AppColors.ink,
+                  letterSpacing: -0.3,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// An empty or error state in place of the list.
 class _ListMessage extends StatelessWidget {
   const _ListMessage({
     required this.icon,
@@ -739,9 +970,9 @@ class _ListMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 80),
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 24),
         child: EmptyState(
           icon: icon,
           title: title,
@@ -751,4 +982,37 @@ class _ListMessage extends StatelessWidget {
       ),
     );
   }
+}
+
+const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// "Today", "Yesterday", or "Mon, 23 Nov" (with the year when it is not this
+/// year).
+String _dayLabel(DateTime day) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final difference = DateTime.utc(
+    today.year,
+    today.month,
+    today.day,
+  ).difference(DateTime.utc(day.year, day.month, day.day)).inDays;
+  if (difference == 0) return 'Today';
+  if (difference == 1) return 'Yesterday';
+  final label =
+      '${_weekdays[day.weekday - 1]}, ${day.day} ${_months[day.month - 1]}';
+  return day.year == now.year ? label : '$label ${day.year}';
 }

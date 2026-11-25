@@ -193,18 +193,19 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                 minLines: 1,
                 maxLines: 3,
                 textInputAction: TextInputAction.newline,
-                decoration: adminFieldDecoration(
-                  label: 'Keywords (optional)',
-                  icon: Icons.auto_awesome_rounded,
-                  hint: 'e.g. cat food, litter, vet',
-                  alignLabelWithHint: true,
-                ).copyWith(
-                  helperText:
-                      'Separate with commas. A student typing one of these '
-                      'words gets this category suggested automatically. '
-                      'The category name is matched too.',
-                  helperMaxLines: 3,
-                ),
+                decoration:
+                    adminFieldDecoration(
+                      label: 'Keywords (optional)',
+                      icon: Icons.auto_awesome_rounded,
+                      hint: 'e.g. cat food, litter, vet',
+                      alignLabelWithHint: true,
+                    ).copyWith(
+                      helperText:
+                          'Separate with commas. A student typing one of these '
+                          'words gets this category suggested automatically. '
+                          'The category name is matched too.',
+                      helperMaxLines: 3,
+                    ),
               ),
               const SizedBox(height: 22),
               const SectionHeader(
@@ -253,7 +254,8 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
   }
 }
 
-/// Title row with a live preview of the badge students will see.
+/// A live preview on the midnight aurora: the badge and an example expense,
+/// exactly as a student will see this category.
 class _PreviewHeader extends StatelessWidget {
   const _PreviewHeader({
     required this.isEditing,
@@ -267,71 +269,103 @@ class _PreviewHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GradientHeroCard(
+    return AuroraBackground(
+      animate: false,
       gradient: AppGradients.admin,
-      glowColor: AppColors.midnight,
-      padding: const EdgeInsets.all(18),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              transitionBuilder: (child, animation) =>
-                  ScaleTransition(scale: animation, child: child),
-              child: CategoryBadge(
-                key: ValueKey(iconName),
-                iconName: iconName,
-                size: 60,
+      blobs: AuroraBlob.midnight,
+      borderRadius: BorderRadius.circular(AppRadii.xl),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              (isEditing ? 'Update category' : 'New category').toUpperCase(),
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.4,
+                color: adminAccent,
               ),
             ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  (isEditing ? 'Update category' : 'New category').toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.4,
-                    color: adminAccent,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  name.isEmpty ? 'Live preview' : name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  'Shared by every student when they record an expense.',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.7),
-                    fontSize: 12.5,
-                    height: 1.35,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 4),
+            Text(
+              'Shared by every student when they record an expense.',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.72),
+                fontSize: 12.5,
+                height: 1.35,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 14),
+            GlassCard(
+              radius: AppRadii.lg,
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 260),
+                      switchInCurve: Curves.easeOutBack,
+                      transitionBuilder: (child, animation) =>
+                          ScaleTransition(scale: animation, child: child),
+                      child: CategoryBadge(
+                        key: ValueKey(iconName),
+                        iconName: iconName,
+                        size: 50,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name.isEmpty ? 'Live preview' : name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Example  ·  Today',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.6),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    '-RM 12.50',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
