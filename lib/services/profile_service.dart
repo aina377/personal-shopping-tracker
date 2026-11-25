@@ -60,10 +60,8 @@ class ProfileService {
         'displayName': user.displayName ?? '',
         'role': UserRole.student.storageValue,
         // Always present, so every profile document has the same fields. Empty
-        // until the user sets a username; null because photos use
-        // `profileImageBase64` (Cloud Storage is not enabled).
+        // until the user sets a username.
         'username': name ?? '',
-        'profileImageUrl': null,
         'emailVerificationRequired': requireEmailVerification,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),

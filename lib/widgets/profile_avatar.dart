@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
+import '../theme/app_theme.dart';
 
 /// Round profile picture: the user's photo when they have one, otherwise the
 /// first letter of their name, otherwise a person icon.
@@ -13,15 +14,16 @@ class ProfileAvatar extends StatefulWidget {
   const ProfileAvatar({
     required this.profile,
     this.radius = 20,
-    this.backgroundColor = const Color(0xFFE2EEE5),
-    this.foregroundColor = const Color(0xFF3F6B52),
+    this.backgroundColor,
+    this.foregroundColor,
     super.key,
   });
 
   final UserProfile profile;
   final double radius;
-  final Color backgroundColor;
-  final Color foregroundColor;
+  /// The soft indigo of the active appearance unless given.
+  final Color? backgroundColor;
+  final Color? foregroundColor;
 
   @override
   State<ProfileAvatar> createState() => _ProfileAvatarState();
@@ -52,7 +54,7 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
     if (photo != null) {
       return CircleAvatar(
         radius: widget.radius,
-        backgroundColor: widget.backgroundColor,
+        backgroundColor: widget.backgroundColor ?? AppColors.primarySoft,
         child: ClipOval(
           child: Image.memory(
             photo,
@@ -70,7 +72,7 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
 
     return CircleAvatar(
       radius: widget.radius,
-      backgroundColor: widget.backgroundColor,
+      backgroundColor: widget.backgroundColor ?? AppColors.primarySoft,
       child: _fallback(context, name),
     );
   }
@@ -80,7 +82,7 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
       return Icon(
         Icons.person_outline,
         size: widget.radius * 1.05,
-        color: widget.foregroundColor,
+        color: widget.foregroundColor ?? AppColors.primaryDeep,
       );
     }
     return Text(
@@ -88,7 +90,7 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
       style: TextStyle(
         fontSize: widget.radius * 0.95,
         fontWeight: FontWeight.bold,
-        color: widget.foregroundColor,
+        color: widget.foregroundColor ?? AppColors.primaryDeep,
       ),
     );
   }

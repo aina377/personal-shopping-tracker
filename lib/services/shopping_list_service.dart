@@ -1,6 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import '../models/budget.dart';
 import '../models/shopping_list.dart';
 
 /// Data access for the temporary shopping list (SDD ShoppingListDA).
@@ -20,20 +19,12 @@ class ShoppingListService {
   CollectionReference<Map<String, dynamic>> _itemsReference(String studentId) =>
       _listReference(studentId).collection('items');
 
-  Stream<ShoppingList> watchList(String studentId) {
-    return _listReference(studentId).snapshots().map((snapshot) {
-      return snapshot.exists
-          ? ShoppingList.fromFirestore(snapshot)
-          : ShoppingList.empty(studentId);
-    });
-  }
-
   /// Planned items ordered oldest first so the list reads in the order the
   /// student added them.
   Stream<List<ShoppingListItem>> watchItems(String studentId) {
     return _itemsReference(studentId).snapshots().map((snapshot) {
       final items = snapshot.docs
-          .map((document) => ShoppingListItem.fromFirestore(document, studentId))
+          .map(ShoppingListItem.fromFirestore)
           .toList()
         ..sort((first, second) {
           final firstDate = first.createdAt;
@@ -48,7 +39,7 @@ class ShoppingListService {
   Future<List<ShoppingListItem>> fetchItems(String studentId) async {
     final snapshot = await _itemsReference(studentId).get();
     return snapshot.docs
-        .map((document) => ShoppingListItem.fromFirestore(document, studentId))
+        .map(ShoppingListItem.fromFirestore)
         .toList();
   }
 
@@ -66,12 +57,10 @@ class ShoppingListService {
     await document.set(<String, dynamic>{
       ...ShoppingListItem(
         itemId: document.id,
-        listId: studentId,
         itemName: itemName.trim(),
         price: price,
         quantity: quantity,
         inputMethod: inputMethod,
-        imageUrl: null,
         createdAt: null,
       ).toData(),
       'createdAt': FieldValue.serverTimestamp(),
@@ -105,54 +94,25 @@ class ShoppingListService {
   /// UCD023 alternative course: "Reset" clears every planned item.
   Future<void> resetList(String studentId) async {
     final snapshot = await _itemsReference(studentId).get();
-    if (snapshot.docs.isEmpty) {
-      await _saveEstimate(studentId: studentId, estimate: null);
-      return;
-    }
+    if (snapshot.docs.isEmpty) return;
 
     final batch = _firestore.batch();
     for (final document in snapshot.docs) {
       batch.delete(document.reference);
     }
     await batch.commit();
-    await _saveEstimate(studentId: studentId, estimate: null);
   }
 
-  /// Stores the latest projection so the list document mirrors the documented
-  /// `totalAmount`, `remainingBudget` and `budgetStatus` fields (SDD 3.6).
-  Future<void> saveEstimate({
-    required String studentId,
-    required PurchaseBudgetEstimate estimate,
-  }) {
-    return _saveEstimate(studentId: studentId, estimate: estimate);
-  }
-
-  Future<void> _saveEstimate({
-    required String studentId,
-    required PurchaseBudgetEstimate? estimate,
-  }) async {
-    // A merge write alone would create the list without `createdAt`.
-    await _ensureListExists(studentId);
-    await _listReference(studentId).set(<String, dynamic>{
-      'studentId': studentId,
-      'totalAmount': estimate?.potentialTotal ?? 0,
-      'remainingBudget': estimate?.remainingBudget ?? 0,
-      'budgetStatus': (estimate?.status ?? SpendingStatus.safe).label,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-  }
-
+  /// The list document only records who owns the list and when it was
+  /// started. Totals are not stored: the screen always works them out from
+  /// the items and the active budget.
   Future<void> _ensureListExists(String studentId) async {
     final snapshot = await _listReference(studentId).get();
     if (snapshot.exists) return;
 
     await _listReference(studentId).set(<String, dynamic>{
       'studentId': studentId,
-      'totalAmount': 0,
-      'remainingBudget': 0,
-      'budgetStatus': SpendingStatus.safe.label,
       'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 

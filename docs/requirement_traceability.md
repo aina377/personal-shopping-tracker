@@ -136,7 +136,7 @@ available, so the photo is scaled to at most 512 pixels by the image picker and
 saved as a base64 JPEG in `users/{uid}.profileImageBase64`, capped at 500 KB
 before encoding so the document stays far below Firestore's 1 MiB limit. The
 existing Firestore rules already allow it (the owner may update their own
-profile while the role is unchanged). `UserProfile.profileImageUrl` stays null.
+profile while the role is unchanged).
 Implemented in `lib/profile/profile_photo_flow.dart`,
 `lib/widgets/profile_avatar.dart` and `ProfileService.updateProfileImage`.
 
@@ -163,8 +163,14 @@ list never downloads photos.
   `lib/services/receipt_service.dart`, `lib/widgets/receipt_photo_card.dart`,
   `ExpenseService` and `lib/ocr/receipt_scan_page.dart`.
 
-**Not stored:** shopping-list item images (`ShoppingListItem.imageUrl`) and
-`Expense.receiptImageUrl`, which stay null because there is no Cloud Storage.
+**Removed fields (2026-11-25).** Fields the app wrote but never read were
+removed from the code and from the live database: `users.profileImageUrl`,
+`expenses.receiptImageUrl` and shopping-list item `imageUrl` (always null,
+since photos are stored as base64 instead of in Cloud Storage), item `listId`
+(a copy of the parent document ID), `users/{uid}/settings/budget.activePeriod`
+(only `activeBudgetId` is used), and the shopping list's `totalAmount`,
+`remainingBudget` and `budgetStatus` (the screen always recomputes them from
+the items and the active budget). Shopping-list item images are not stored.
 
 The SDD stores images in Firebase Cloud Storage. Cloud Storage requires the
 Blaze plan on this project, so every image is kept in Firestore instead.

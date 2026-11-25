@@ -14,8 +14,7 @@ UserProfile _profile({
   email: 'aina@example.com',
   displayName: '',
   role: role,
-  profileImageUrl: null,
-  createdAt: null,
+    createdAt: null,
   updatedAt: null,
   emailVerificationRequired: required,
 );

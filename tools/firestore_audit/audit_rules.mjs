@@ -310,13 +310,10 @@ export function analyse(data) {
 
     for (const item of items) {
       const itemWhere = `${where}/items/${item.id}`;
-      const itemPatch = {};
-      if (item.data.listId !== id) itemPatch.listId = id;
       if (!['manual', 'image'].includes(item.data.inputMethod)) {
-        itemPatch.inputMethod = 'manual';
-      }
-      if (Object.keys(itemPatch).length > 0) {
-        fix(itemWhere, 'is missing listId or inputMethod; fill them in', itemWhere, itemPatch);
+        fix(itemWhere, 'is missing inputMethod; set to "manual"', itemWhere, {
+          inputMethod: 'manual',
+        });
       }
       if (!isNumber(item.data.price) || item.data.price < 0) {
         report(itemWhere, `price ${JSON.stringify(item.data.price)} is not a number`);

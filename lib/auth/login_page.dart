@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/ui/ui.dart';
 import 'auth_service.dart';
+import 'auth_widgets.dart';
 import 'forgot_password_page.dart';
 import 'register_page.dart';
-
-const Color _primaryGreen = Color(0xFF547A65);
-const Color _backgroundColor = Color(0xFFF7F8F5);
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -18,8 +17,11 @@ class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _authService = AuthService();
+
+  // Created on first use, so the page can be drawn without Firebase.
+  late final _authService = AuthService();
   bool _isSubmitting = false;
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -69,165 +71,157 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  void _openRegister() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (context) => const RegisterPage()));
+  }
+
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Colors.red.shade700,
-      ),
-    );
+    showAppMessage(context, message, isError: true);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _backgroundColor,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
+    final compact = isCompactAuthLayout(context);
+
+    return AuthScaffold(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FadeSlideIn(
+            offset: const Offset(0, -16),
+            child: Center(child: AuthBrandMark(size: compact ? 64 : 88)),
+          ),
+          SizedBox(height: compact ? 22 : 34),
+          const FadeSlideIn(
+            delay: Duration(milliseconds: 90),
+            child: AuthHeading(
+              overline: 'Personal Shopping Tracker',
+              title: 'Welcome back',
+              subtitle: 'Sign in to manage your personal shopping expenses.',
+            ),
+          ),
+          const SizedBox(height: 28),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 180),
+            offset: const Offset(0, 36),
+            child: AuthCard(
               child: Form(
                 key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Icon(
-                      Icons.account_balance_wallet_outlined,
-                      color: _primaryGreen,
-                      size: 58,
-                    ),
-                    const SizedBox(height: 18),
-                    const Text(
-                      'Welcome back',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 27,
-                        fontWeight: FontWeight.bold,
+                child: AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextFormField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.username],
+                        decoration: authFieldDecoration(
+                          label: 'Username or email address',
+                          icon: Icons.person_outline_rounded,
+                        ),
+                        validator: _validateIdentifier,
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Sign in to manage your personal shopping expenses.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey),
-                    ),
-                    const SizedBox(height: 32),
-                    TextFormField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.username],
-                      decoration: _inputDecoration(
-                        label: 'Username or email address',
-                        icon: Icons.person_outline,
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _passwordController,
+                        obscureText: _obscurePassword,
+                        autofillHints: const [AutofillHints.password],
+                        decoration: authFieldDecoration(
+                          label: 'Password',
+                          icon: Icons.lock_outline_rounded,
+                          suffixIcon: IconButton(
+                            tooltip: _obscurePassword
+                                ? 'Show password'
+                                : 'Hide password',
+                            onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            ),
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                        ),
+                        validator: _validatePassword,
+                        onFieldSubmitted: (_) => _signInWithEmail(),
                       ),
-                      validator: _validateIdentifier,
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: true,
-                      autofillHints: const [AutofillHints.password],
-                      decoration: _inputDecoration(
-                        label: 'Password',
-                        icon: Icons.lock_outline,
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _isSubmitting ? null : _openForgotPassword,
+                          child: const Text('Forgotten password?'),
+                        ),
                       ),
-                      validator: _validatePassword,
-                      onFieldSubmitted: (_) => _signInWithEmail(),
-                    ),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      height: 52,
-                      child: ElevatedButton(
+                      const SizedBox(height: 4),
+                      GradientButton(
+                        label: 'Log in',
+                        icon: Icons.login_rounded,
+                        busy: _isSubmitting,
                         onPressed: _isSubmitting ? null : _signInWithEmail,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _primaryGreen,
-                          foregroundColor: Colors.white,
-                        ),
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                height: 22,
-                                width: 22,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('Log in'),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: TextButton(
-                        onPressed: _isSubmitting ? null : _openForgotPassword,
-                        child: const Text('Forgotten password?'),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Row(
-                      children: [
-                        Expanded(child: Divider()),
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 12),
-                          child: Text('OR'),
-                        ),
-                        Expanded(child: Divider()),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      height: 52,
-                      child: OutlinedButton.icon(
+                      const SizedBox(height: 20),
+                      const AuthDivider('or continue with'),
+                      const SizedBox(height: 18),
+                      OutlinedButton(
                         onPressed: _isSubmitting ? null : _signInWithGoogle,
-                        icon: const Icon(Icons.g_mobiledata, size: 28),
-                        label: const Text('Continue with Google'),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text('New here?'),
-                        TextButton(
-                          onPressed: _isSubmitting
-                              ? null
-                              : () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (context) => const RegisterPage(),
-                                    ),
-                                  );
-                                },
-                          child: const Text('Create an account'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(54),
+                          foregroundColor: AppColors.ink,
+                          side: BorderSide(
+                            color: AppColors.border,
+                            width: 1.4,
+                          ),
                         ),
-                      ],
-                    ),
-                  ],
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GoogleLogo(size: 20),
+                            SizedBox(width: 12),
+                            Text('Continue with Google'),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+          const SizedBox(height: 22),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 280),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'New here?',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.75),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                TextButton(
+                  onPressed: _isSubmitting ? null : _openRegister,
+                  style: TextButton.styleFrom(foregroundColor: AppColors.spark),
+                  child: const Text('Create an account'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          const FadeSlideIn(
+            delay: Duration(milliseconds: 340),
+            child: AuthFooter(),
+          ),
+        ],
       ),
     );
   }
-}
-
-InputDecoration _inputDecoration({
-  required String label,
-  required IconData icon,
-}) {
-  return InputDecoration(
-    labelText: label,
-    prefixIcon: Icon(icon),
-    filled: true,
-    fillColor: Colors.white,
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-    ),
-  );
 }
 
 String? _validateIdentifier(String? value) {

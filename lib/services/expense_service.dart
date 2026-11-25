@@ -44,7 +44,8 @@ class ExpenseService {
   }
 
   /// UCD006. The purchase date and time default to now; the student may
-  /// correct them, or clear the time ([hasTime] false).
+  /// correct them, or clear the time ([hasTime] false). [receiptId] links a
+  /// receipt photo the student attached, if any.
   Future<String> createExpense({
     required String studentId,
     required Category category,
@@ -55,6 +56,7 @@ class ExpenseService {
     ExpenseSource source = ExpenseSource.manual,
     DateTime? dateTime,
     bool hasTime = true,
+    String? receiptId,
   }) async {
     final document = _expenses.doc();
     await document.set(<String, dynamic>{
@@ -68,7 +70,7 @@ class ExpenseService {
         source: source,
         dateTime: dateTime ?? DateTime.now(),
         hasTime: hasTime,
-        receiptId: null,
+        receiptId: receiptId,
       ),
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -125,6 +127,7 @@ class ExpenseService {
     required String note,
     DateTime? dateTime,
     bool? hasTime,
+    required String? receiptId,
   }) {
     return _expenses.doc(existingExpense.id).update(
       _expenseData(
@@ -137,7 +140,7 @@ class ExpenseService {
         source: existingExpense.source,
         dateTime: dateTime ?? existingExpense.dateTime,
         hasTime: hasTime ?? existingExpense.hasTime,
-        receiptId: existingExpense.receiptId,
+        receiptId: receiptId,
       ),
     );
   }
@@ -147,20 +150,32 @@ class ExpenseService {
   /// behind that nothing points at.
   Future<void> deleteExpense(Expense expense) async {
     await _expenses.doc(expense.id).delete();
+    await deleteReceiptIfUnused(
+      studentId: expense.studentId,
+      receiptId: expense.receiptId,
+    );
+  }
 
-    final receiptId = expense.receiptId;
+  /// Deletes the receipt photo once no expense points at it any more, after an
+  /// expense was deleted or its photo was replaced or removed. One receipt
+  /// photo can be shared by every line scanned from it, so it is only removed
+  /// with its last expense.
+  Future<void> deleteReceiptIfUnused({
+    required String studentId,
+    required String? receiptId,
+  }) async {
     if (receiptId == null || receiptId.isEmpty) return;
 
     try {
       final others = await _expenses
-          .where('studentId', isEqualTo: expense.studentId)
+          .where('studentId', isEqualTo: studentId)
           .where('receiptId', isEqualTo: receiptId)
           .limit(1)
           .get();
       if (others.docs.isEmpty) await _receiptService.deleteReceipt(receiptId);
     } catch (_) {
-      // The expense is already deleted. A photo that could not be removed now
-      // is harmless and is reported by the data audit tool.
+      // The expense change is already saved. A photo that could not be
+      // removed now is harmless and is reported by the data audit tool.
     }
   }
 
@@ -211,9 +226,7 @@ class ExpenseService {
       'dateTime': Timestamp.fromDate(storedDateTime),
       'hasTime': hasTime,
       'source': source.storageValue,
-      // The photo lives in `receipts/{receiptId}`; Cloud Storage is not
-      // enabled, so there is never a storage URL.
-      'receiptImageUrl': null,
+      // The photo lives in `receipts/{receiptId}`, not Cloud Storage.
       'receiptId': receiptId,
       'updatedAt': FieldValue.serverTimestamp(),
     };

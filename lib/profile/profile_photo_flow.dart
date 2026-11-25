@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
+import '../theme/app_theme.dart';
 
 const String kPhotoUpdatedMessage = 'Profile photo updated.';
 const String kPhotoRemovedMessage = 'Profile photo removed.';
@@ -32,10 +33,6 @@ Future<void> changeProfilePhoto(
   final choice = await showModalBottomSheet<_PhotoChoice>(
     context: context,
     showDragHandle: true,
-    backgroundColor: const Color(0xFFF7F8F5),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
     builder: (sheetContext) =>
         _PhotoChoiceSheet(hasPhoto: profile.profileImageBytes != null),
   );
@@ -115,24 +112,28 @@ class _PhotoChoiceSheet extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(8, 0, 8, 12),
               child: Text(
                 'Profile photo',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
+                ),
               ),
             ),
             _Option(
-              icon: Icons.photo_camera_outlined,
+              icon: Icons.photo_camera_rounded,
               label: 'Take a photo',
               onTap: () => Navigator.pop(context, _PhotoChoice.camera),
             ),
             _Option(
-              icon: Icons.photo_library_outlined,
+              icon: Icons.photo_library_rounded,
               label: 'Choose from gallery',
               onTap: () => Navigator.pop(context, _PhotoChoice.gallery),
             ),
             if (hasPhoto)
               _Option(
-                icon: Icons.delete_outline,
+                icon: Icons.delete_outline_rounded,
                 label: 'Remove photo',
-                color: Colors.red.shade700,
+                color: const Color(0xFFE11D48),
                 onTap: () => Navigator.pop(context, _PhotoChoice.remove),
               ),
           ],
@@ -157,12 +158,12 @@ class _Option extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = color ?? const Color(0xFF3F6B52);
+    final tint = color ?? AppColors.primaryDeep;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: Colors.white,
+        color: AppColors.surfaceAlt,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           onTap: onTap,
@@ -171,7 +172,7 @@ class _Option extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE7EAE5)),
+              border: Border.all(color: AppColors.border),
             ),
             child: Row(
               children: [
@@ -184,13 +185,19 @@ class _Option extends StatelessWidget {
                   child: Icon(icon, color: tint),
                 ),
                 const SizedBox(width: 14),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                    color: color,
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: color,
+                    ),
                   ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: tint.withValues(alpha: 0.6),
                 ),
               ],
             ),

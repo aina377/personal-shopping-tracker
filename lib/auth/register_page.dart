@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../services/profile_service.dart';
 import '../utils/username.dart';
+import '../widgets/ui/ui.dart';
 import 'auth_service.dart';
-
-const Color _registerPrimaryGreen = Color(0xFF0F7A43);
-const Color _registerBackgroundColor = Color(0xFFF7F9F7);
+import 'auth_widgets.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -20,8 +19,11 @@ class _RegisterPageState extends State<RegisterPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  final _authService = AuthService();
+
+  // Created on first use, so the page can be drawn without Firebase.
+  late final _authService = AuthService();
   bool _isSubmitting = false;
+  bool _obscurePasswords = true;
 
   /// A username the server said is already taken, so the field can show the
   /// message under it until the student types something else.
@@ -61,158 +63,182 @@ class _RegisterPageState extends State<RegisterPage> {
 
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Colors.red.shade700,
-      ),
-    );
+    showAppMessage(context, message, isError: true);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _registerBackgroundColor,
-      appBar: AppBar(backgroundColor: _registerBackgroundColor),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
+    final toggle = IconButton(
+      tooltip: _obscurePasswords ? 'Show passwords' : 'Hide passwords',
+      onPressed: () => setState(() => _obscurePasswords = !_obscurePasswords),
+      icon: Icon(
+        _obscurePasswords
+            ? Icons.visibility_outlined
+            : Icons.visibility_off_outlined,
+      ),
+    );
+
+    return AuthScaffold(
+      appBar: AuthAppBar(backEnabled: !_isSubmitting),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FadeSlideIn(
+            child: AuthHeading(
+              overline: 'Join in a minute',
+              title: 'Create your account',
+              subtitle:
+                  'Choose a username, then add your email address and a '
+                  'password to get started.',
+            ),
+          ),
+          const SizedBox(height: 26),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 120),
+            offset: const Offset(0, 36),
+            child: AuthCard(
               child: Form(
                 key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Create your account',
-                      style: TextStyle(
-                        fontSize: 27,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Choose a username, then add your email address and a '
-                      'password to get started.',
-                      style: TextStyle(color: Colors.grey),
-                    ),
-                    const SizedBox(height: 32),
-                    TextFormField(
-                      controller: _usernameController,
-                      autofillHints: const [AutofillHints.newUsername],
-                      autocorrect: false,
-                      textCapitalization: TextCapitalization.none,
-                      decoration: _registerInputDecoration(
-                        label: 'Username',
-                        icon: Icons.alternate_email,
-                      ).copyWith(
-                        helperText:
-                            'Letters, numbers, dots and underscores. You can '
-                            'log in with it.',
-                        helperMaxLines: 2,
-                      ),
-                      validator: (value) {
-                        final error = validateUsername(value);
-                        if (error != null) return error;
-                        if (normalizeUsername(value ?? '') == _takenUsername) {
-                          return kUsernameTakenMessage;
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      decoration: _registerInputDecoration(
-                        label: 'Email address',
-                        icon: Icons.email_outlined,
-                      ),
-                      validator: _registerValidateEmail,
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: true,
-                      autofillHints: const [AutofillHints.newPassword],
-                      decoration: _registerInputDecoration(
-                        label: 'Password',
-                        icon: Icons.lock_outline,
-                      ),
-                      validator: (value) {
-                        final String? passwordError =
-                            _registerValidatePassword(value);
-                        if (passwordError != null) return passwordError;
-                        if ((value?.length ?? 0) < 6) {
-                          return 'Password must contain at least 6 characters';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _confirmPasswordController,
-                      obscureText: true,
-                      decoration: _registerInputDecoration(
-                        label: 'Confirm password',
-                        icon: Icons.lock_outline,
-                      ),
-                      validator: (value) {
-                        if (value != _passwordController.text) {
-                          return 'Passwords do not match';
-                        }
-                        return null;
-                      },
-                      onFieldSubmitted: (_) => _register(),
-                    ),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      height: 52,
-                      child: ElevatedButton(
-                        onPressed: _isSubmitting ? null : _register,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _registerPrimaryGreen,
-                          foregroundColor: Colors.white,
+                child: AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextFormField(
+                        controller: _usernameController,
+                        autofillHints: const [AutofillHints.newUsername],
+                        autocorrect: false,
+                        textInputAction: TextInputAction.next,
+                        textCapitalization: TextCapitalization.none,
+                        decoration: authFieldDecoration(
+                          label: 'Username',
+                          icon: Icons.alternate_email_rounded,
+                          helperText:
+                              'Letters, numbers, dots and underscores. You '
+                              'can log in with it.',
                         ),
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                height: 22,
-                                width: 22,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('Create account'),
+                        validator: (value) {
+                          final error = validateUsername(value);
+                          if (error != null) return error;
+                          if (normalizeUsername(value ?? '') ==
+                              _takenUsername) {
+                            return kUsernameTakenMessage;
+                          }
+                          return null;
+                        },
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.email],
+                        decoration: authFieldDecoration(
+                          label: 'Email address',
+                          icon: Icons.mail_outline_rounded,
+                        ),
+                        validator: _registerValidateEmail,
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _passwordController,
+                        obscureText: _obscurePasswords,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.newPassword],
+                        decoration: authFieldDecoration(
+                          label: 'Password',
+                          icon: Icons.lock_outline_rounded,
+                          suffixIcon: toggle,
+                        ),
+                        validator: (value) {
+                          final String? passwordError =
+                              _registerValidatePassword(value);
+                          if (passwordError != null) return passwordError;
+                          if ((value?.length ?? 0) < 6) {
+                            return 'Password must contain at least 6 characters';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _confirmPasswordController,
+                        obscureText: _obscurePasswords,
+                        decoration: authFieldDecoration(
+                          label: 'Confirm password',
+                          icon: Icons.verified_user_outlined,
+                        ),
+                        validator: (value) {
+                          if (value != _passwordController.text) {
+                            return 'Passwords do not match';
+                          }
+                          return null;
+                        },
+                        onFieldSubmitted: (_) => _register(),
+                      ),
+                      const SizedBox(height: 22),
+                      GradientButton(
+                        label: 'Create account',
+                        icon: Icons.rocket_launch_rounded,
+                        busy: _isSubmitting,
+                        onPressed: _isSubmitting ? null : _register,
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.mark_email_unread_outlined,
+                            size: 16,
+                            color: AppColors.muted,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'We will email you a link to confirm the address '
+                              'before you start.',
+                              style: TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12.5,
+                                height: 1.4,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+          const SizedBox(height: 20),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 220),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'Already have an account?',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.75),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                TextButton(
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => Navigator.of(context).maybePop(),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.spark),
+                  child: const Text('Log in'),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
-}
-
-InputDecoration _registerInputDecoration({
-  required String label,
-  required IconData icon,
-}) {
-  return InputDecoration(
-    labelText: label,
-    prefixIcon: Icon(icon),
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: Color(0xFFCFD8CF)),
-    ),
-  );
 }
 
 String? _registerValidateEmail(String? value) {

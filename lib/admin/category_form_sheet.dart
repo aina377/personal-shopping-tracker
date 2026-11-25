@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/app_category.dart';
 import '../services/category_service.dart';
 import '../widgets/category_badge.dart';
+import '../widgets/ui/ui.dart';
 import 'admin_messages.dart';
 import 'admin_theme.dart';
 import 'category_icon_picker.dart';
@@ -23,10 +24,6 @@ Future<bool?> showCategoryFormSheet(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    backgroundColor: adminBackground,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
     builder: (sheetContext) => _CategoryFormSheet(
       adminId: adminId,
       categoryService: categoryService,
@@ -139,13 +136,9 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        0,
-        20,
-        20 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
         child: Form(
           key: _formKey,
           child: Column(
@@ -170,7 +163,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                 textInputAction: TextInputAction.next,
                 decoration: adminFieldDecoration(
                   label: 'Category name',
-                  icon: Icons.label_outline,
+                  icon: Icons.label_outline_rounded,
                   hint: 'e.g. Pets',
                 ),
                 validator: (value) {
@@ -189,7 +182,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                 textCapitalization: TextCapitalization.sentences,
                 decoration: adminFieldDecoration(
                   label: 'Description (optional)',
-                  icon: Icons.notes_outlined,
+                  icon: Icons.notes_rounded,
                   alignLabelWithHint: true,
                 ),
               ),
@@ -202,7 +195,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                 textInputAction: TextInputAction.newline,
                 decoration: adminFieldDecoration(
                   label: 'Keywords (optional)',
-                  icon: Icons.auto_awesome_outlined,
+                  icon: Icons.auto_awesome_rounded,
                   hint: 'e.g. cat food, litter, vet',
                   alignLabelWithHint: true,
                 ).copyWith(
@@ -214,19 +207,18 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                 ),
               ),
               const SizedBox(height: 22),
-              const Text(
+              const SectionHeader(
                 'Choose an icon',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Students see this icon next to their expenses.',
-                style: TextStyle(color: Colors.grey, fontSize: 12.5),
+                subtitle: 'Students see this icon next to their expenses.',
               ),
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(14),
-                decoration: adminCardDecoration(radius: 18),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceAlt,
+                  borderRadius: BorderRadius.circular(AppRadii.lg),
+                  border: Border.all(color: AppColors.border),
+                ),
                 child: CategoryIconPicker(
                   selectedIcon: _selectedIcon,
                   enabled: !_saving,
@@ -239,34 +231,13 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
                 _FormError(_errorMessage!),
               ],
               const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _saving ? null : _save,
-                style: FilledButton.styleFrom(
-                  backgroundColor: adminGreen,
-                  minimumSize: const Size.fromHeight(54),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                icon: _saving
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.check),
-                label: Text(
-                  _saving
-                      ? 'Saving...'
-                      : (_isEditing ? 'Save changes' : 'Create category'),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+              GradientButton(
+                label: _saving
+                    ? 'Saving...'
+                    : (_isEditing ? 'Save changes' : 'Create category'),
+                icon: Icons.check_rounded,
+                busy: _saving,
+                onPressed: _save,
               ),
               const SizedBox(height: 6),
               TextButton(
@@ -296,39 +267,72 @@ class _PreviewHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        CategoryBadge(iconName: iconName, size: 64),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                isEditing ? 'Update category' : 'New category',
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: adminInk,
-                ),
+    return GradientHeroCard(
+      gradient: AppGradients.admin,
+      glowColor: AppColors.midnight,
+      padding: const EdgeInsets.all(18),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              transitionBuilder: (child, animation) =>
+                  ScaleTransition(scale: animation, child: child),
+              child: CategoryBadge(
+                key: ValueKey(iconName),
+                iconName: iconName,
+                size: 60,
               ),
-              const SizedBox(height: 3),
-              Text(
-                name.isEmpty
-                    ? 'Shared by every student when they record an expense.'
-                    : name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: name.isEmpty ? Colors.grey : adminGreenDeep,
-                  fontWeight: name.isEmpty ? FontWeight.normal : FontWeight.w600,
-                  fontSize: 13,
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  (isEditing ? 'Update category' : 'New category').toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.4,
+                    color: adminAccent,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  name.isEmpty ? 'Live preview' : name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Shared by every student when they record an expense.',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    fontSize: 12.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -343,16 +347,26 @@ class _FormError extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
-        border: Border.all(color: Colors.red.shade200),
-        borderRadius: BorderRadius.circular(14),
+        color: AppColors.dangerSoft,
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.2)),
+        borderRadius: BorderRadius.circular(AppRadii.md),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+          const Icon(
+            Icons.error_outline_rounded,
+            color: AppColors.danger,
+            size: 20,
+          ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(message, style: TextStyle(color: Colors.red.shade700)),
+            child: Text(
+              message,
+              style: TextStyle(
+                color: AppColors.dangerText,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),

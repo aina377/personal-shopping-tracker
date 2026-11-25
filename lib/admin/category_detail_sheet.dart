@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/app_category.dart';
 import '../widgets/category_badge.dart';
+import '../widgets/ui/ui.dart';
 import 'admin_theme.dart';
 
 /// What the administrator chose to do from the detail sheet.
@@ -21,10 +22,6 @@ Future<CategoryDetailAction?> showCategoryDetailSheet(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    backgroundColor: adminBackground,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
     builder: (sheetContext) => _CategoryDetailSheet(category: category),
   );
 }
@@ -36,72 +33,82 @@ class _CategoryDetailSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+    return SafeArea(
+      top: false,
       child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(child: CategoryBadge(iconName: category.icon, size: 84)),
-            const SizedBox(height: 16),
-            Text(
-              category.categoryName,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: adminInk,
-              ),
-            ),
-            if (category.isDefault) ...[
-              const SizedBox(height: 8),
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
+            GradientHeroCard(
+              gradient: AppGradients.admin,
+              glowColor: AppColors.midnight,
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(32),
+                      boxShadow: AppShadows.glow(adminAccent, strength: 0.3),
+                    ),
+                    child: CategoryBadge(iconName: category.icon, size: 80),
                   ),
-                  decoration: BoxDecoration(
-                    color: adminGreen.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text(
-                    'Default category',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: adminGreenDeep,
+                  const SizedBox(height: 16),
+                  Text(
+                    category.categoryName,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: -0.6,
                     ),
                   ),
-                ),
+                  if (category.isDefault) ...[
+                    const SizedBox(height: 10),
+                    StatusPill(
+                      label: 'Default category',
+                      color: AppColors.tealText,
+                      icon: Icons.verified_rounded,
+                      solid: true,
+                      dense: true,
+                    ),
+                  ],
+                ],
               ),
-            ],
+            ),
             const SizedBox(height: 22),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              decoration: adminCardDecoration(radius: 18),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceAlt,
+                borderRadius: BorderRadius.circular(AppRadii.lg),
+                border: Border.all(color: AppColors.border),
+              ),
               child: Column(
                 children: [
                   _DetailRow(
-                    icon: Icons.notes_outlined,
+                    icon: Icons.notes_rounded,
                     label: 'Description',
                     value: category.description.isEmpty
                         ? 'No description'
                         : category.description,
                     muted: category.description.isEmpty,
                   ),
-                  const Divider(height: 1, color: adminBorder),
+                  Divider(height: 1, color: adminBorder),
                   _KeywordsRow(keywords: category.keywords),
-                  const Divider(height: 1, color: adminBorder),
+                  Divider(height: 1, color: adminBorder),
                   _DetailRow(
-                    icon: Icons.event_available_outlined,
+                    icon: Icons.event_available_rounded,
                     label: 'Created',
                     value: formatAdminDateTime(category.createdAt),
                   ),
-                  const Divider(height: 1, color: adminBorder),
+                  Divider(height: 1, color: adminBorder),
                   _DetailRow(
-                    icon: Icons.update_outlined,
+                    icon: Icons.update_rounded,
                     label: 'Last updated',
                     value: formatAdminDateTime(category.updatedAt),
                   ),
@@ -112,18 +119,12 @@ class _CategoryDetailSheet extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: FilledButton.icon(
+                  child: GradientButton(
+                    label: 'Edit',
+                    icon: Icons.edit_rounded,
+                    height: 52,
                     onPressed: () =>
                         Navigator.of(context).pop(CategoryDetailAction.edit),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: adminGreen,
-                      minimumSize: const Size.fromHeight(52),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('Edit'),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -132,14 +133,14 @@ class _CategoryDetailSheet extends StatelessWidget {
                     onPressed: () =>
                         Navigator.of(context).pop(CategoryDetailAction.delete),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.red.shade700,
-                      side: BorderSide(color: Colors.red.shade200),
-                      minimumSize: const Size.fromHeight(52),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                      foregroundColor: AppColors.danger,
+                      side: BorderSide(
+                        color: AppColors.danger.withValues(alpha: 0.3),
+                        width: 1.3,
                       ),
+                      minimumSize: const Size.fromHeight(52),
                     ),
-                    icon: const Icon(Icons.delete_outline),
+                    icon: const Icon(Icons.delete_outline_rounded),
                     label: const Text('Delete'),
                   ),
                 ),
@@ -177,7 +178,14 @@ class _DetailRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: adminGreen),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.primarySoft,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, size: 18, color: adminPrimaryDeep),
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -185,14 +193,18 @@ class _DetailRow extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(color: Colors.grey, fontSize: 12),
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   value,
                   style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: muted ? Colors.grey : adminInk,
+                    fontWeight: FontWeight.w700,
+                    color: muted ? AppColors.muted : adminInk,
                   ),
                 ),
               ],
@@ -214,7 +226,7 @@ class _KeywordsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (keywords.isEmpty) {
       return const _DetailRow(
-        icon: Icons.auto_awesome_outlined,
+        icon: Icons.auto_awesome_rounded,
         label: 'Automatic keywords',
         value: 'None. Only the category name is matched.',
         muted: true,
@@ -226,15 +238,30 @@ class _KeywordsRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.auto_awesome_outlined, size: 20, color: adminGreen),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.primarySoft,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(
+              Icons.auto_awesome_rounded,
+              size: 18,
+              color: adminPrimaryDeep,
+            ),
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Automatic keywords',
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Wrap(
@@ -248,15 +275,18 @@ class _KeywordsRow extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: adminGreen.withValues(alpha: 0.1),
+                          color: AppColors.surface,
                           borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: adminPrimary.withValues(alpha: 0.25),
+                          ),
                         ),
                         child: Text(
                           word,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
-                            color: adminGreenDeep,
+                            color: adminPrimaryDeep,
                           ),
                         ),
                       ),

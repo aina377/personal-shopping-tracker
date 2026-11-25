@@ -43,56 +43,45 @@ DateTime? asFirestoreDate(Object? value) {
 class ShoppingListItem {
   const ShoppingListItem({
     required this.itemId,
-    required this.listId,
     required this.itemName,
     required this.price,
     required this.quantity,
     required this.inputMethod,
-    required this.imageUrl,
     required this.createdAt,
   });
 
   final String itemId;
-  final String listId;
   final String itemName;
   final double price;
   final int quantity;
   final ShoppingItemInputMethod inputMethod;
-  final String? imageUrl;
   final DateTime? createdAt;
 
   double get total => price * quantity;
 
   factory ShoppingListItem.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> document,
-    String listId,
   ) {
     final data = document.data() ?? <String, dynamic>{};
 
     return ShoppingListItem(
       itemId: document.id,
-      listId: data['listId']?.toString() ?? listId,
       itemName: data['itemName']?.toString() ?? '',
       price: asFirestoreDouble(data['price']),
       quantity: asFirestoreInt(data['quantity'], fallback: 1),
       inputMethod: ShoppingItemInputMethod.fromStorageValue(
         data['inputMethod'],
       ),
-      imageUrl: data['imageUrl']?.toString(),
       createdAt: asFirestoreDate(data['createdAt']),
     );
   }
 
   Map<String, dynamic> toData() {
     return <String, dynamic>{
-      'listId': listId,
       'itemName': itemName,
       'price': price,
       'quantity': quantity,
       'inputMethod': inputMethod.storageValue,
-      // Receipt and product images are not uploaded in this build, so the
-      // documented URL field stays null (approved deviation from SDD 3.7).
-      'imageUrl': imageUrl,
     };
   }
 
@@ -103,61 +92,11 @@ class ShoppingListItem {
   }) {
     return ShoppingListItem(
       itemId: itemId,
-      listId: listId,
       itemName: itemName ?? this.itemName,
       price: price ?? this.price,
       quantity: quantity ?? this.quantity,
       inputMethod: inputMethod,
-      imageUrl: imageUrl,
       createdAt: createdAt,
-    );
-  }
-}
-
-/// The student's single temporary shopping list (SDD class 206).
-///
-/// The document ID is the student's UID because the data dictionary states one
-/// list per student.
-class ShoppingList {
-  const ShoppingList({
-    required this.listId,
-    required this.studentId,
-    required this.totalAmount,
-    required this.remainingBudget,
-    required this.budgetStatus,
-    required this.createdAt,
-  });
-
-  final String listId;
-  final String studentId;
-  final double totalAmount;
-  final double remainingBudget;
-  final SpendingStatus budgetStatus;
-  final DateTime? createdAt;
-
-  factory ShoppingList.fromFirestore(
-    DocumentSnapshot<Map<String, dynamic>> document,
-  ) {
-    final data = document.data() ?? <String, dynamic>{};
-
-    return ShoppingList(
-      listId: document.id,
-      studentId: data['studentId']?.toString() ?? document.id,
-      totalAmount: asFirestoreDouble(data['totalAmount']),
-      remainingBudget: asFirestoreDouble(data['remainingBudget']),
-      budgetStatus: SpendingStatus.fromStorageValue(data['budgetStatus']),
-      createdAt: asFirestoreDate(data['createdAt']),
-    );
-  }
-
-  static ShoppingList empty(String studentId) {
-    return ShoppingList(
-      listId: studentId,
-      studentId: studentId,
-      totalAmount: 0,
-      remainingBudget: 0,
-      budgetStatus: SpendingStatus.safe,
-      createdAt: null,
     );
   }
 }

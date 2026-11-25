@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/budget.dart';
 import '../models/expense.dart';
+import '../theme/app_theme.dart';
 
 /// Shared budget figures for one budget period (SDD 5.5.2.6).
 ///
@@ -90,20 +91,33 @@ class BudgetSummary {
   }
 }
 
-/// One colour per status, used by every screen that shows a status.
+/// One colour per status, used by every screen that shows a status. Lighter
+/// in the dark appearance, where it is drawn on navy cards.
 Color spendingStatusColor(SpendingStatus status) {
+  final dark = AppColors.isDark;
   return switch (status) {
-    SpendingStatus.safe => const Color(0xFF547A65),
-    SpendingStatus.warning => const Color(0xFFEF6C00),
-    SpendingStatus.exceeded => const Color(0xFFD32F2F),
+    SpendingStatus.safe => AppColors.safe,
+    SpendingStatus.warning =>
+      dark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
+    SpendingStatus.exceeded =>
+      dark ? const Color(0xFFFB7185) : const Color(0xFFE11D48),
+  };
+}
+
+/// Two-colour gradient for each status, for rings, bars and icon tiles.
+List<Color> spendingStatusGradient(SpendingStatus status) {
+  return switch (status) {
+    SpendingStatus.safe => const [Color(0xFF818CF8), Color(0xFF4F46E5)],
+    SpendingStatus.warning => const [Color(0xFFFCD34D), Color(0xFFEA580C)],
+    SpendingStatus.exceeded => const [Color(0xFFFB7185), Color(0xFFE11D48)],
   };
 }
 
 IconData spendingStatusIcon(SpendingStatus status) {
   return switch (status) {
-    SpendingStatus.safe => Icons.check_circle_outline,
+    SpendingStatus.safe => Icons.verified_rounded,
     SpendingStatus.warning => Icons.warning_amber_rounded,
-    SpendingStatus.exceeded => Icons.error_outline,
+    SpendingStatus.exceeded => Icons.error_outline_rounded,
   };
 }
 

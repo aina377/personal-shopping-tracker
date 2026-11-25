@@ -2,8 +2,7 @@
 ///
 /// Phase 2 implements this with `google_mlkit_text_recognition`. Nothing is
 /// uploaded: the picked image is read on the device and only the extracted
-/// text reaches the rest of the application, so `receiptImageUrl` and
-/// `imageUrl` stay null everywhere.
+/// text reaches the rest of the application.
 abstract class OcrService {
   /// Reads every line of text from the image at [imagePath].
   ///
@@ -32,9 +31,14 @@ class ScannedItem {
     required this.price,
     this.suggestedCategoryId,
     this.alternatives = const <ScannedItem>[],
+    this.quantity = 1,
   });
 
   final String itemName;
+
+  /// Units bought. Read from a receipt that prints unit price and quantity
+  /// columns; 1 otherwise, in which case [price] is the line amount.
+  final int quantity;
 
   /// Set when the image listed several items. The student picks one; they are
   /// never added together automatically.
@@ -57,6 +61,57 @@ class ScannedItem {
       price: price ?? this.price,
       suggestedCategoryId: suggestedCategoryId ?? this.suggestedCategoryId,
       alternatives: alternatives,
+      quantity: quantity,
+    );
+  }
+}
+
+/// The items and the amount to pay read from checkout screenshots.
+class CheckoutScanResult {
+  const CheckoutScanResult({
+    required this.items,
+    this.totalPayable,
+    this.totalRank = 0,
+  });
+
+  final List<ScannedItem> items;
+
+  /// "Total Payment" or "Total" on the screenshot, or null.
+  final double? totalPayable;
+
+  /// How sure the total is: "Total Paid" or "Amount to pay" (3) beats a plain
+  /// "Total" (2). Used to choose between screenshots.
+  final int totalRank;
+
+  bool get isEmpty => items.isEmpty && totalPayable == null;
+
+  /// Sum of price x quantity of every item.
+  double get itemsTotal =>
+      items.fold(0.0, (sum, item) => sum + (item.price ?? 0) * item.quantity);
+
+  /// Several screenshots of the same checkout, read as one. An item that
+  /// shows on two overlapping screenshots is kept once.
+  static CheckoutScanResult merge(Iterable<CheckoutScanResult> parts) {
+    final items = <ScannedItem>[];
+    final seen = <String>{};
+    double? total;
+    var rank = 0;
+    for (final part in parts) {
+      for (final item in part.items) {
+        final key =
+            '${item.itemName.toLowerCase()}|${item.price}|${item.quantity}';
+        if (seen.add(key)) items.add(item);
+      }
+      final partTotal = part.totalPayable;
+      if (partTotal != null && part.totalRank > rank) {
+        total = partTotal;
+        rank = part.totalRank;
+      }
+    }
+    return CheckoutScanResult(
+      items: List<ScannedItem>.unmodifiable(items),
+      totalPayable: total,
+      totalRank: rank,
     );
   }
 }

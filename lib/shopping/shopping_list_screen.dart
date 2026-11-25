@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 
 import '../budget_page.dart';
@@ -7,10 +8,13 @@ import '../models/budget_settings.dart';
 import '../models/expense.dart';
 import '../models/shopping_list.dart';
 import '../ocr/ocr_service.dart';
+import '../ocr/receipt_parser.dart';
 import '../services/budget_service.dart';
 import '../services/budget_summary.dart';
 import '../services/expense_service.dart';
 import '../services/shopping_list_service.dart';
+import '../widgets/ui/ui.dart';
+import 'checkout_review_sheet.dart';
 import 'purchase_check_result_card.dart';
 import 'shopping_item_editor.dart';
 import 'shopping_messages.dart';
@@ -25,10 +29,21 @@ class ShoppingListScreen extends StatefulWidget {
   const ShoppingListScreen({
     required this.studentId,
     this.ocrService,
+    this.budgetsStream,
+    this.budgetSettingsStream,
+    this.expensesStream,
+    this.itemsStream,
     super.key,
   });
 
   final String studentId;
+
+  /// Injected only by tests and previews; the app streams these from
+  /// Firestore.
+  final Stream<List<Budget>>? budgetsStream;
+  final Stream<BudgetSettings?>? budgetSettingsStream;
+  final Stream<List<Expense>>? expensesStream;
+  final Stream<List<ShoppingListItem>>? itemsStream;
 
   /// Optional image input for UCD021. The scan option is hidden while this is
   /// null, so the screen works with manual entry alone.
@@ -39,28 +54,29 @@ class ShoppingListScreen extends StatefulWidget {
 }
 
 class _ShoppingListScreenState extends State<ShoppingListScreen> {
-  final BudgetService _budgetService = BudgetService();
-  final ExpenseService _expenseService = ExpenseService();
-  final ShoppingListService _shoppingListService = ShoppingListService();
+  // Created on first use, so the screen can be drawn without Firebase.
+  late final BudgetService _budgetService = BudgetService();
+  late final ExpenseService _expenseService = ExpenseService();
+  late final ShoppingListService _shoppingListService = ShoppingListService();
   late final Stream<List<Budget>> _budgetsStream;
   late final Stream<BudgetSettings?> _budgetSettingsStream;
   late final Stream<List<Expense>> _expensesStream;
   late final Stream<List<ShoppingListItem>> _itemsStream;
 
-  /// Latest active budget and period spending, kept so the projection can be
-  /// stored right after a write without waiting for a rebuild.
-  Budget? _activeBudget;
-  double _totalSpending = 0;
-
   @override
   void initState() {
     super.initState();
-    _budgetsStream = _budgetService.watchStudentBudgets(widget.studentId);
-    _budgetSettingsStream = _budgetService.watchStudentBudgetSettings(
-      widget.studentId,
-    );
-    _expensesStream = _expenseService.watchStudentExpenses(widget.studentId);
-    _itemsStream = _shoppingListService.watchItems(widget.studentId);
+    _budgetsStream =
+        widget.budgetsStream ??
+        _budgetService.watchStudentBudgets(widget.studentId);
+    _budgetSettingsStream =
+        widget.budgetSettingsStream ??
+        _budgetService.watchStudentBudgetSettings(widget.studentId);
+    _expensesStream =
+        widget.expensesStream ??
+        _expenseService.watchStudentExpenses(widget.studentId);
+    _itemsStream =
+        widget.itemsStream ?? _shoppingListService.watchItems(widget.studentId);
   }
 
   Future<void> _openBudgetPage() {
@@ -73,35 +89,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  /// Mirrors the latest projection on the list document so `totalAmount`,
-  /// `remainingBudget` and `budgetStatus` match the SDD data dictionary.
-  ///
-  /// The screen always recomputes the projection from the items stream, so a
-  /// failure here never blocks the student and is never reported as a failure
-  /// of the add, update or delete that already succeeded.
-  Future<void> _persistEstimate() async {
-    final budget = _activeBudget;
-    if (budget == null) return;
-
-    try {
-      final items = await _shoppingListService.fetchItems(widget.studentId);
-      await _shoppingListService.saveEstimate(
-        studentId: widget.studentId,
-        estimate: PurchaseBudgetEstimate.calculate(
-          budgetAmount: budget.amount,
-          totalSpending: _totalSpending,
-          items: items,
-        ),
-      );
-    } catch (_) {
-      // Ignored on purpose: the stored projection only mirrors data the screen
-      // already shows.
-    }
+    showAppMessage(context, message);
   }
 
   /// UCD021 manual entry.
@@ -127,7 +115,6 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
       _showMessage(ShoppingMessages.itemNotAdded);
       return;
     }
-    await _persistEstimate();
   }
 
   /// UCD022. Cancelling the sheet saves nothing.
@@ -150,7 +137,6 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
       _showMessage(ShoppingMessages.itemNotUpdated);
       return;
     }
-    await _persistEstimate();
   }
 
   /// UCD023. A planned purchase is removed immediately, without a confirmation
@@ -165,7 +151,6 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
       _showMessage(ShoppingMessages.itemNotRemoved);
       return;
     }
-    await _persistEstimate();
   }
 
   /// UCD023 alternative course: "Reset" clears the whole list, so it confirms
@@ -174,10 +159,17 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        icon: const GradientIconTile(
+          icon: Icons.restart_alt_rounded,
+          colors: AppColors.amber,
+          size: 56,
+          circle: true,
+        ),
         title: const Text('Reset list?'),
         content: const Text(
           'Every planned purchase will be removed from the list. No recorded '
           'expense is affected.',
+          textAlign: TextAlign.center,
         ),
         actions: [
           TextButton(
@@ -199,7 +191,6 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
       _showMessage(ShoppingMessages.itemNotRemoved);
       return;
     }
-    await _persistEstimate();
   }
 
   /// Asks how the next item is entered. Only shown when an [OcrService] is
@@ -208,20 +199,30 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     final useImage = await showModalBottomSheet<bool>(
       context: context,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('Enter item manually'),
-              onTap: () => Navigator.pop(context, false),
-            ),
-            ListTile(
-              leading: const Icon(Icons.document_scanner_outlined),
-              title: const Text('Scan a price tag or label'),
-              onTap: () => Navigator.pop(context, true),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 0, 8, 12),
+                child: SectionHeader('Add an item'),
+              ),
+              _SheetOption(
+                icon: Icons.edit_note_rounded,
+                colors: AppColors.iris,
+                title: 'Enter item manually',
+                onTap: () => Navigator.pop(context, false),
+              ),
+              _SheetOption(
+                icon: Icons.document_scanner_rounded,
+                colors: AppColors.cyanPair,
+                title: 'Scan a price tag or checkout',
+                onTap: () => Navigator.pop(context, true),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -234,8 +235,10 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     }
   }
 
-  /// UCD021 optional image input: a price tag, product label or checkout
-  /// screenshot is read on the device and pre-fills the add form.
+  /// UCD021 optional image input. A price tag or product label pre-fills the
+  /// add form. Checkout screenshots (Shopee, Lazada, TikTok Shop) list every
+  /// item: several screenshots can be chosen together, for example the item
+  /// list and the payment details, and are read as one checkout.
   Future<void> _addItemFromImage() async {
     final ocrService = widget.ocrService;
     if (ocrService == null) return;
@@ -243,42 +246,106 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Take a photo'),
-              onTap: () => Navigator.pop(context, ImageSource.camera),
-            ),
-            ListTile(
-              leading: const Icon(Icons.image_outlined),
-              title: const Text('Choose from gallery'),
-              onTap: () => Navigator.pop(context, ImageSource.gallery),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 0, 8, 12),
+                child: SectionHeader(
+                  'Choose an image',
+                  subtitle:
+                      'For an online checkout, choose the screenshot of the '
+                      'items and the one of the payment details together.',
+                ),
+              ),
+              _SheetOption(
+                icon: Icons.photo_camera_rounded,
+                colors: AppColors.sky,
+                title: 'Take a photo',
+                onTap: () => Navigator.pop(context, ImageSource.camera),
+              ),
+              _SheetOption(
+                icon: Icons.photo_library_rounded,
+                colors: AppColors.violet,
+                title: 'Choose screenshots or photos',
+                onTap: () => Navigator.pop(context, ImageSource.gallery),
+              ),
+            ],
+          ),
         ),
       ),
     );
     if (source == null) return;
 
-    ScannedItem? scanned;
+    final List<String> paths;
     try {
-      final picked = await ImagePicker().pickImage(source: source);
-      if (picked == null) return;
-      scanned = await ocrService.parseSingleItem(picked.path);
+      final picker = ImagePicker();
+      if (source == ImageSource.camera) {
+        final picked = await picker.pickImage(source: source);
+        paths = picked == null ? const [] : [picked.path];
+      } else {
+        final picked = await picker.pickMultiImage(limit: _maxScreenshots);
+        paths = picked.take(_maxScreenshots).map((file) => file.path).toList();
+      }
+    } on PlatformException catch (error) {
+      _showMessage(error.message ?? ShoppingMessages.itemNotAdded);
+      return;
+    }
+    if (paths.isEmpty) return;
+
+    // Each image is read on the device. One that cannot be read is skipped,
+    // so one blurry screenshot does not lose the others.
+    final texts = <List<String>>[];
+    try {
+      for (final path in paths) {
+        try {
+          texts.add(await ocrService.extractText(path));
+        } on OcrUnreadableException {
+          continue;
+        }
+      }
     } on OcrPermissionDeniedException catch (error) {
       _showMessage(error.toString());
       return;
-    } on OcrUnreadableException {
-      // Nothing could be read, so the student continues with manual entry.
-      _showMessage(ShoppingMessages.priceNotDetected);
     } catch (_) {
       _showMessage(ShoppingMessages.itemNotAdded);
       return;
     }
+    if (!mounted) return;
 
-    if (scanned != null && scanned.price == null) {
+    final checkout = CheckoutScanResult.merge(texts.map(parseCheckoutLines));
+    if (checkout.items.isNotEmpty) {
+      final drafts = await showCheckoutReviewSheet(
+        context: context,
+        result: checkout,
+        screenshots: texts.length,
+      );
+      if (drafts == null) return;
+      for (final draft in drafts) {
+        await _addItem(draft, ShoppingItemInputMethod.image);
+      }
+      if (drafts.isNotEmpty) {
+        _showMessage(
+          '${drafts.length} ${drafts.length == 1 ? 'item' : 'items'} added '
+          'to the list.',
+        );
+      }
+      return;
+    }
+
+    await _addSingleScannedItem(
+      texts.isEmpty ? null : parseSingleItemFromLines(texts.first),
+    );
+  }
+
+  /// A price tag, a product label, or a checkout screenshot without item
+  /// lines (only the total): one item pre-fills the add form.
+  Future<void> _addSingleScannedItem(ScannedItem? scanned) async {
+    if (scanned == null || scanned.price == null) {
+      // Nothing usable was read, so the student continues with manual entry.
       _showMessage(ShoppingMessages.priceNotDetected);
     }
     if (!mounted) return;
@@ -286,12 +353,13 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     // More than one item was found: the student chooses one. They are never
     // added together automatically.
     if (scanned != null && scanned.alternatives.length >= 2) {
+      final options = scanned.alternatives;
       final chosen = await showDialog<ScannedItem>(
         context: context,
         builder: (context) => SimpleDialog(
           title: const Text('Several items found. Choose one.'),
           children: [
-            for (final option in scanned!.alternatives)
+            for (final option in options)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(context, option),
                 child: Text(
@@ -309,6 +377,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
       context: context,
       initialName: scanned?.itemName,
       initialPrice: scanned?.price,
+      initialQuantity: scanned?.quantity,
       scanNotice: scanned == null
           ? null
           : _scanNotice(scanned.itemName, scanned.price),
@@ -322,6 +391,9 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
           : ShoppingItemInputMethod.image,
     );
   }
+
+  /// Screenshots read in one go; a checkout rarely needs more than two.
+  static const int _maxScreenshots = 5;
 
   String? _scanNotice(String name, double? price) {
     if (name.isEmpty && price == null) {
@@ -342,18 +414,28 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Check Purchase Budget'),
+            title: const AppPageTitle(
+              'Check Purchase Budget',
+              overline: 'Plan ahead',
+            ),
             actions: [
               if (items.isNotEmpty)
-                TextButton(onPressed: _resetList, child: const Text('Reset')),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: TextButton.icon(
+                    onPressed: _resetList,
+                    icon: const Icon(Icons.restart_alt_rounded, size: 19),
+                    label: const Text('Reset'),
+                  ),
+                ),
             ],
           ),
-          floatingActionButton: FloatingActionButton.extended(
+          floatingActionButton: GradientFab(
+            label: 'Add item',
+            icon: Icons.add_shopping_cart_rounded,
             onPressed: widget.ocrService == null
                 ? _addItemManually
                 : _showAddOptions,
-            icon: const Icon(Icons.add),
-            label: const Text('Add item'),
           ),
           body: itemsSnapshot.hasError
               ? const _LoadError(message: ShoppingMessages.connectionError)
@@ -397,38 +479,21 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
               activeBudgetId: settingsSnapshot.data?.activeBudgetId,
             );
             if (budget == null) {
-              _activeBudget = null;
               return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.account_balance_wallet_outlined,
-                        size: 44,
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'No active budget',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
+                child: SingleChildScrollView(
+                  child: EmptyState(
+                    icon: Icons.savings_rounded,
+                    colors: AppColors.amber,
+                    title: 'No active budget',
+                    message:
                         'Set a weekly or monthly budget first. The check '
                         'compares your planned items with the budget you '
                         'have left in that period.',
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: _openBudgetPage,
-                        child: const Text('Set budget'),
-                      ),
-                    ],
+                    action: FilledButton.icon(
+                      onPressed: _openBudgetPage,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Set budget'),
+                    ),
                   ),
                 ),
               );
@@ -451,8 +516,6 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                   budget,
                   expenseSnapshot.data!,
                 ).totalSpent;
-                _activeBudget = budget;
-                _totalSpending = totalSpent;
 
                 final estimate = PurchaseBudgetEstimate.calculate(
                   budgetAmount: budget.amount,
@@ -461,66 +524,41 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                 );
 
                 return ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    8,
+                    20,
+                    110 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   children: [
-                    PurchaseCheckResultCard(
-                      estimate: estimate,
-                      budgetPeriod: budget.period,
-                    ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Shopping list',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
+                    FadeSlideIn(
+                      child: PurchaseCheckResultCard(
+                        estimate: estimate,
+                        budgetPeriod: budget.period,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'This list is saved for your next trip. No item here is recorded as an expense.',
-                      style: TextStyle(color: Colors.grey),
+                    const SizedBox(height: 26),
+                    SectionHeader(
+                      'Shopping list',
+                      subtitle:
+                          'This list is saved for your next trip. No item '
+                          'here is recorded as an expense.',
                     ),
                     const SizedBox(height: 14),
                     if (items.isEmpty)
                       const _EmptyListCard()
                     else
-                      ...items.map(
-                        (item) => Card(
-                          child: ListTile(
-                            title: Text(item.itemName),
-                            subtitle: Text(
-                              'RM ${item.price.toStringAsFixed(2)} x ${item.quantity}',
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'RM ${item.total.toStringAsFixed(2)}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                PopupMenuButton<String>(
-                                  onSelected: (value) {
-                                    if (value == 'edit') _updateItem(item);
-                                    if (value == 'delete') _deleteItem(item);
-                                  },
-                                  itemBuilder: (context) => const [
-                                    PopupMenuItem(
-                                      value: 'edit',
-                                      child: Text('Edit'),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'delete',
-                                      child: Text('Delete'),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
+                      for (var index = 0; index < items.length; index++)
+                        FadeSlideIn(
+                          key: ValueKey(items[index].itemId),
+                          delay: FadeSlideIn.stagger(index),
+                          child: _ShoppingItemTile(
+                            position: index + 1,
+                            item: items[index],
+                            onEdit: () => _updateItem(items[index]),
+                            onDelete: () => _deleteItem(items[index]),
                           ),
                         ),
-                      ),
                   ],
                 );
               },
@@ -532,21 +570,178 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
   }
 }
 
+/// One planned purchase in the list.
+class _ShoppingItemTile extends StatelessWidget {
+  const _ShoppingItemTile({
+    required this.position,
+    required this.item,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final int position;
+  final ShoppingListItem item;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SoftCard(
+        padding: const EdgeInsets.fromLTRB(14, 12, 2, 12),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.primarySoft,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                '$position',
+                style: TextStyle(
+                  color: AppColors.primaryDeep,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.itemName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'RM ${item.price.toStringAsFixed(2)} x ${item.quantity}',
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              'RM ${item.total.toStringAsFixed(2)}',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+              ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Item actions',
+              icon: Icon(Icons.more_vert_rounded, color: AppColors.muted),
+              onSelected: (value) {
+                if (value == 'edit') onEdit();
+                if (value == 'delete') onDelete();
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.edit_rounded,
+                        size: 20,
+                        color: AppColors.primaryDeep,
+                      ),
+                      SizedBox(width: 12),
+                      Text('Edit'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.delete_outline_rounded,
+                        size: 20,
+                        color: AppColors.danger,
+                      ),
+                      SizedBox(width: 12),
+                      Text('Delete', style: TextStyle(color: AppColors.danger)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A choice inside the "add an item" bottom sheets.
+class _SheetOption extends StatelessWidget {
+  const _SheetOption({
+    required this.icon,
+    required this.colors,
+    required this.title,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final List<Color> colors;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SoftCard(
+        onTap: onTap,
+        shadow: const [],
+        color: AppColors.surfaceAlt,
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            GradientIconTile(icon: icon, colors: colors, size: 42, glow: false),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptyListCard extends StatelessWidget {
   const _EmptyListCard();
 
   @override
   Widget build(BuildContext context) {
-    return const Card(
-      child: Padding(
-        padding: EdgeInsets.all(22),
-        child: Column(
-          children: [
-            Icon(Icons.shopping_cart_outlined, size: 36),
-            SizedBox(height: 10),
-            Text(ShoppingMessages.emptyList),
-          ],
-        ),
+    return const SoftCard(
+      padding: EdgeInsets.zero,
+      child: EmptyState(
+        icon: Icons.shopping_cart_rounded,
+        title: ShoppingMessages.emptyList,
+        compact: true,
       ),
     );
   }
@@ -560,9 +755,12 @@ class _LoadError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Text(message, textAlign: TextAlign.center),
+      child: SingleChildScrollView(
+        child: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: message,
+          colors: AppColors.rose,
+        ),
       ),
     );
   }

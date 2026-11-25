@@ -141,7 +141,6 @@ Expense _expense(DateTime when, {bool hasTime = true}) {
     hasTime: hasTime,
     source: ExpenseSource.manual,
     note: '',
-    receiptImageUrl: null,
     createdAt: when,
     updatedAt: when,
   );

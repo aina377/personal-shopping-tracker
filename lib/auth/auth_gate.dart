@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
+import '../widgets/ui/ui.dart';
+import 'auth_widgets.dart';
 import 'login_page.dart';
 import 'verify_email_page.dart';
 
@@ -97,12 +99,55 @@ bool needsEmailVerification({
   return !profile.isAdmin && profile.emailVerificationRequired && !emailVerified;
 }
 
+/// Branded splash shown while the session and the profile load.
 class _LoadingScreen extends StatelessWidget {
   const _LoadingScreen();
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    return AuthScaffold(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const FadeSlideIn(child: AuthBrandMark(size: 104)),
+          const SizedBox(height: 30),
+          const FadeSlideIn(
+            delay: Duration(milliseconds: 120),
+            child: Text(
+              'Personal Shopping Tracker',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.6,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 200),
+            child: Text(
+              'Spend smart. Stay on budget.',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.7),
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(height: 36),
+          const SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.8,
+              color: AppColors.spark,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -113,27 +158,18 @@ class _ProfileErrorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Text(
-                'Unable to load profile. Please try again.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              Text('$error', textAlign: TextAlign.center),
-              const SizedBox(height: 20),
-              OutlinedButton.icon(
-                onPressed: () => FirebaseAuth.instance.signOut(),
-                icon: const Icon(Icons.logout),
-                label: const Text('Sign out'),
-              ),
-            ],
+    return AuthScaffold(
+      child: AuthCard(
+        child: EmptyState(
+          icon: Icons.cloud_off_rounded,
+          title: 'Unable to load profile. Please try again.',
+          message: '$error',
+          colors: AppColors.rose,
+          compact: true,
+          action: OutlinedButton.icon(
+            onPressed: () => FirebaseAuth.instance.signOut(),
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('Sign out'),
           ),
         ),
       ),

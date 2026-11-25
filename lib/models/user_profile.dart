@@ -31,7 +31,6 @@ class UserProfile {
     required this.email,
     required this.displayName,
     required this.role,
-    required this.profileImageUrl,
     required this.createdAt,
     required this.updatedAt,
     this.profileImageBase64,
@@ -54,10 +53,6 @@ class UserProfile {
   /// administrator do not have it, so they are never locked out.
   final bool emailVerificationRequired;
   final UserRole role;
-
-  /// Always null in this build: Cloud Storage is not enabled (approved
-  /// deviation from SDD table 3.1), so [profileImageBase64] is used instead.
-  final String? profileImageUrl;
 
   /// The profile photo, stored inside the profile document itself as a small
   /// base64 JPEG (at most [maxProfileImageBytes] before encoding). This is how
@@ -97,7 +92,6 @@ class UserProfile {
       username: data['username']?.toString() ?? '',
       emailVerificationRequired: data['emailVerificationRequired'] == true,
       role: UserRole.fromStorageValue(data['role']),
-      profileImageUrl: data['profileImageUrl']?.toString(),
       profileImageBase64: data['profileImageBase64']?.toString(),
       createdAt: asFirestoreDate(data['createdAt']),
       updatedAt: asFirestoreDate(data['updatedAt']),
@@ -112,7 +106,6 @@ class UserProfile {
       email: email,
       displayName: '',
       role: UserRole.student,
-      profileImageUrl: null,
       createdAt: null,
       updatedAt: null,
     );

@@ -5,6 +5,7 @@ import '../models/user_profile.dart';
 import '../auth/auth_service.dart';
 import '../services/profile_service.dart';
 import '../utils/username.dart';
+import '../widgets/ui/ui.dart';
 
 /// UCD004 messages taken from the SRS.
 const String kNameEmptyMessage = 'Name cannot be empty.';
@@ -160,10 +161,10 @@ class _EditNameSheetState extends State<_EditNameSheet> {
             controller: widget.controller,
             enabled: !_saving,
             textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Name',
               prefixIcon: Icon(Icons.person_outline),
-              border: OutlineInputBorder(),
+              fillColor: AppColors.surfaceAlt,
             ),
             validator: (value) {
               if ((value ?? '').trim().isEmpty) return kNameEmptyMessage;
@@ -263,10 +264,10 @@ class _EditUsernameSheetState extends State<_EditUsernameSheet> {
             enabled: !_saving,
             autocorrect: false,
             textCapitalization: TextCapitalization.none,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Username',
               prefixIcon: Icon(Icons.alternate_email),
-              border: OutlineInputBorder(),
+              fillColor: AppColors.surfaceAlt,
             ),
             validator: (value) {
               final error = validateUsername(value);
@@ -362,7 +363,7 @@ class _SetPasswordSheetState extends State<_SetPasswordSheet> {
                 decoration: InputDecoration(
                   labelText: 'New password',
                   prefixIcon: const Icon(Icons.lock_outline),
-                  border: const OutlineInputBorder(),
+                  fillColor: AppColors.surfaceAlt,
                   suffixIcon: IconButton(
                     onPressed: () => setState(() => _obscure = !_obscure),
                     icon: Icon(
@@ -385,10 +386,10 @@ class _SetPasswordSheetState extends State<_SetPasswordSheet> {
                 controller: _confirmController,
                 enabled: !_saving,
                 obscureText: _obscure,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Confirm password',
                   prefixIcon: Icon(Icons.lock_reset_outlined),
-                  border: OutlineInputBorder(),
+                  fillColor: AppColors.surfaceAlt,
                 ),
                 validator: (value) {
                   if (value != _passwordController.text) {
@@ -495,7 +496,7 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
                 decoration: InputDecoration(
                   labelText: 'Current password',
                   prefixIcon: const Icon(Icons.lock_outline),
-                  border: const OutlineInputBorder(),
+                  fillColor: AppColors.surfaceAlt,
                   suffixIcon: IconButton(
                     onPressed: () => setState(() => _obscure = !_obscure),
                     icon: Icon(
@@ -518,10 +519,10 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
                 controller: _newPasswordController,
                 enabled: !_saving,
                 obscureText: _obscure,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'New password',
                   prefixIcon: Icon(Icons.lock_reset_outlined),
-                  border: OutlineInputBorder(),
+                  fillColor: AppColors.surfaceAlt,
                 ),
                 validator: (value) {
                   if ((value ?? '').length < kMinimumPasswordLength) {
@@ -535,10 +536,10 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
                 controller: _confirmPasswordController,
                 enabled: !_saving,
                 obscureText: _obscure,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Confirm new password',
                   prefixIcon: Icon(Icons.lock_reset_outlined),
-                  border: OutlineInputBorder(),
+                  fillColor: AppColors.surfaceAlt,
                 ),
                 validator: (value) {
                   if ((value ?? '').length < kMinimumPasswordLength) {
@@ -582,7 +583,7 @@ class _SheetLayout extends StatelessWidget {
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         24,
-        24,
+        0,
         24,
         24 + MediaQuery.viewInsetsOf(context).bottom,
       ),
@@ -592,10 +593,21 @@ class _SheetLayout extends StatelessWidget {
         children: [
           Text(
             title,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.5,
+            ),
           ),
-          const SizedBox(height: 8),
-          Text(subtitle, style: const TextStyle(color: Colors.grey)),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            style: TextStyle(
+              color: AppColors.muted,
+              fontWeight: FontWeight.w500,
+              height: 1.4,
+            ),
+          ),
           const SizedBox(height: 20),
           ...children,
         ],
@@ -615,12 +627,17 @@ class _ReadOnlyEmailNotice extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFEAF0EB),
-        borderRadius: BorderRadius.circular(12),
+        color: AppColors.primaryTint,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         children: [
-          const Icon(Icons.lock_outline, size: 20, color: Color(0xFF547A65)),
+          Icon(
+            Icons.lock_rounded,
+            size: 20,
+            color: AppColors.primaryDeep,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -645,12 +662,20 @@ class _SheetError extends StatelessWidget {
       padding: const EdgeInsets.only(top: 16),
       child: Row(
         children: [
-          Icon(Icons.error_outline, size: 20, color: Colors.red.shade700),
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 20,
+            color: AppColors.danger,
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(color: Colors.red.shade700, fontSize: 13),
+              style: TextStyle(
+                color: AppColors.dangerText,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

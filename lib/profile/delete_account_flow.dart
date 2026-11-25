@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
 import 'account_deletion_service.dart';
 
 /// UCD005 user interface flow: warn, re-authenticate, then delete.
@@ -43,7 +44,10 @@ Future<bool?> _confirmDeletion(BuildContext context) {
         ),
         FilledButton(
           onPressed: () => Navigator.pop(dialogContext, true),
-          style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFE11D48),
+            minimumSize: const Size(96, 46),
+          ),
           child: const Text('Continue'),
         ),
       ],
@@ -143,10 +147,10 @@ class _ReauthenticationDialogState extends State<_ReauthenticationDialog> {
               enabled: !_deleting,
               obscureText: true,
               autofocus: true,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Password',
                 prefixIcon: Icon(Icons.lock_outline),
-                border: OutlineInputBorder(),
+                fillColor: AppColors.surfaceAlt,
               ),
             ),
           ],
@@ -176,7 +180,10 @@ class _ReauthenticationDialogState extends State<_ReauthenticationDialog> {
         ),
         FilledButton.icon(
           onPressed: _deleting ? null : _delete,
-          style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFE11D48),
+            minimumSize: const Size(96, 46),
+          ),
           icon: Icon(
             widget.usesPassword ? Icons.delete_forever : Icons.login,
             size: 18,

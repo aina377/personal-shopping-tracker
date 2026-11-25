@@ -47,7 +47,7 @@ function healthy() {
     {
       id: 'u1',
       data: { studentId: 'u1', createdAt: 1 },
-      items: [{ id: 'i1', data: { listId: 'u1', inputMethod: 'manual', price: 3 } }],
+      items: [{ id: 'i1', data: { inputMethod: 'manual', price: 3 } }],
     },
   ];
   return data;
@@ -200,7 +200,7 @@ test('a shopping list without createdAt gets a server timestamp', () => {
 
   assert.deepEqual(patches, [
     { createdAt: SERVER_TIMESTAMP },
-    { listId: 'u1', inputMethod: 'manual' },
+    { inputMethod: 'manual' },
   ]);
 });
 

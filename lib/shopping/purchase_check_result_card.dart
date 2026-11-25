@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/budget.dart';
 import '../models/shopping_list.dart';
 import '../services/budget_summary.dart';
+import '../widgets/ui/ui.dart';
 
 /// Result of UCD020 Check Purchase Budget.
 ///
@@ -56,12 +57,16 @@ class PurchaseCheckResultCard extends StatelessWidget {
     final status = after.status;
     final color = spendingStatusColor(status);
     final hasItems = estimate.potentialTotal > 0;
+    final gradient = hasItems
+        ? spendingStatusGradient(status)
+        : const [Color(0xFF818CF8), Color(0xFF0E7490)];
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: color.withValues(alpha: 0.45), width: 1.5),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+        border: Border.all(color: AppColors.border),
+        boxShadow: AppShadows.soft,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -69,47 +74,74 @@ class PurchaseCheckResultCard extends StatelessWidget {
         children: [
           // Status header.
           Container(
-            color: color.withValues(alpha: 0.10),
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-            child: Row(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: gradient,
+              ),
+            ),
+            child: Stack(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    spendingStatusIcon(status),
-                    color: Colors.white,
-                    size: 26,
-                  ),
+                const Positioned(
+                  right: -30,
+                  top: -40,
+                  child: DecorRing(size: 130, opacity: 0.14, stroke: 22),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+                  child: Row(
                     children: [
-                      Text(
-                        hasItems
-                            ? headlineFor(status)
-                            : 'Add items to check',
-                        style: TextStyle(
-                          color: hasItems ? color : Colors.black87,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.22),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Icon(
+                          hasItems
+                              ? spendingStatusIcon(status)
+                              : Icons.shopping_cart_checkout_rounded,
+                          color: Colors.white,
+                          size: 26,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        hasItems
-                            ? '${after.roundedPercentUsed}% of your '
-                                  '${budgetPeriod.label.toLowerCase()} budget '
-                                  'used after purchase'
-                            : 'You have used ${current.roundedPercentUsed}% '
-                                  'of your ${budgetPeriod.label.toLowerCase()} '
-                                  'budget so far.',
-                        style: const TextStyle(color: Colors.black54),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              hasItems
+                                  ? headlineFor(status)
+                                  : 'Add items to check',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              hasItems
+                                  ? '${after.roundedPercentUsed}% of your '
+                                        '${budgetPeriod.label.toLowerCase()} budget '
+                                        'used after purchase'
+                                  : 'You have used ${current.roundedPercentUsed}% '
+                                        'of your ${budgetPeriod.label.toLowerCase()} '
+                                        'budget so far.',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.88),
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -118,7 +150,7 @@ class PurchaseCheckResultCard extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -128,28 +160,37 @@ class PurchaseCheckResultCard extends StatelessWidget {
                   estimate: estimate.potentialTotal,
                   estimateColor: color,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(
                   children: [
-                    _LegendDot(color: const Color(0xFF8A9A90)),
+                    const _LegendDot(color: Color(0xFF9CA3C0)),
                     const SizedBox(width: 6),
-                    const Text(
+                    Text(
                       'Already spent',
-                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkSoft,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(width: 14),
                     _LegendDot(color: color),
                     const SizedBox(width: 6),
-                    const Text(
+                    Text(
                       'This list',
-                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkSoft,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const Spacer(),
                     Text(
                       'Budget ${formatRinggit(estimate.budgetAmount)}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Colors.black54,
+                        color: AppColors.inkSoft,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -169,7 +210,7 @@ class PurchaseCheckResultCard extends StatelessWidget {
                       ? 'Over by ${formatRinggit(-current.remaining)}'
                       : formatRinggit(current.remaining),
                 ),
-                const Divider(height: 20),
+                const Divider(height: 22),
                 _FigureRow(
                   label: 'Remaining after purchase',
                   value: after.isOverBudget
@@ -180,33 +221,31 @@ class PurchaseCheckResultCard extends StatelessWidget {
                 ),
                 if (hasItems) ...[
                   const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.lightbulb_outline, color: color, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text(adviceFor(status))),
-                      ],
-                    ),
+                  InfoBanner(
+                    icon: Icons.lightbulb_rounded,
+                    color: color,
+                    message: adviceFor(status),
                   ),
                 ],
                 const SizedBox(height: 12),
-                const Row(
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.info_outline, size: 16, color: Colors.grey),
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 16,
+                      color: AppColors.muted,
+                    ),
                     SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         'This is an estimate only. It does not record an '
                         'expense or change your real budget.',
-                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                        style: TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ],
@@ -248,20 +287,20 @@ class _StackedBudgetBar extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: SizedBox(
-        height: 14,
+        height: 16,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
             return Stack(
               children: [
-                Container(color: const Color(0xFFE7ECE8)),
+                Container(color: AppColors.track),
                 Container(
                   width: width * totalShare,
                   color: estimateColor,
                 ),
                 Container(
                   width: width * currentShare,
-                  color: const Color(0xFF8A9A90),
+                  color: const Color(0xFF9CA3C0),
                 ),
               ],
             );
@@ -303,9 +342,9 @@ class _FigureRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = TextStyle(
-      fontSize: emphasis ? 16 : 14,
-      fontWeight: emphasis ? FontWeight.bold : FontWeight.w500,
-      color: color,
+      fontSize: emphasis ? 17 : 14,
+      fontWeight: emphasis ? FontWeight.w800 : FontWeight.w700,
+      color: color ?? AppColors.ink,
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -316,7 +355,10 @@ class _FigureRow extends StatelessWidget {
               label,
               style: emphasis
                   ? style
-                  : const TextStyle(color: Colors.black54),
+                  : TextStyle(
+                      color: AppColors.inkSoft,
+                      fontWeight: FontWeight.w500,
+                    ),
             ),
           ),
           Text(value, style: style),

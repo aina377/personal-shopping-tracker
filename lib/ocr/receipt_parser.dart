@@ -25,6 +25,13 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
   // line can still be paired with it.
   String? pendingName;
 
+  // Online order receipts (Shopee, Lazada) print a Variation column between
+  // the product and the price. When the product name wraps onto two lines,
+  // the row that carries the price only holds the variation ("Classic"), and
+  // the product name sits on the line above it.
+  final hasVariationColumn = normalised.any(_isVariationHeader);
+  final hasQuantityColumn = normalised.any(_isQuantityHeader);
+
   final adjustments = <ReceiptAdjustment>[];
   double? totalPaid;
   var totalRank = 0;
@@ -62,17 +69,62 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
     final match = _trailingAmount.firstMatch(line);
     if (match == null) {
       final candidate = _cleanItemName(line);
+
+      // The rest of a product name that wrapped past the price row, such as
+      // "20s)" after "Party Pack (12g x".
+      if (items.isNotEmpty &&
+          _hasOpenBracket(items.last.itemName) &&
+          _isNameContinuation(candidate)) {
+        items[items.length - 1] = _renamed(
+          items.last,
+          '${items.last.itemName} $candidate',
+        );
+        continue;
+      }
+
+      // The second line of a wrapped name that is still waiting for its price.
+      final pending = pendingName;
+      if (pending != null &&
+          _hasOpenBracket(pending) &&
+          _isNameContinuation(candidate)) {
+        pendingName = '$pending $candidate';
+        continue;
+      }
+
       pendingName = _isPlausibleName(candidate) ? candidate : null;
       continue;
     }
 
-    final price = parseAmount(match.group(1)!);
+    var price = parseAmount(match.group(1)!);
     if (price == null || price <= 0 || price > _maxPlausiblePrice) {
       pendingName = null;
       continue;
     }
 
-    var name = _cleanItemName(line.substring(0, match.start));
+    final columns = _readPriceColumns(
+      line.substring(0, match.start),
+      lineAmount: price,
+      hasQuantityColumn: hasQuantityColumn,
+    );
+    var quantity = 1;
+    if (columns.unitPrice != null && columns.quantity != null) {
+      price = columns.unitPrice!;
+      quantity = columns.quantity!;
+    }
+
+    var name = _cleanItemName(columns.name);
+    final pending = pendingName;
+    if (pending != null && _looksLikeWrappedProduct(pending)) {
+      if (_closesBracket(name) && _hasOpenBracket(pending)) {
+        // "...(12g x" above and "20s) Classic" on the price row. The row
+        // number in front ("2 20s) Classic") belongs to the No. column.
+        name = '$pending ${name.replaceFirst(_leadingRowNumber, '')}';
+      } else if ((hasVariationColumn || _hasOpenBracket(pending)) &&
+          _isShortFragment(name)) {
+        // The price row only carries the variation; the product is above.
+        name = pending;
+      }
+    }
     if (!_isPlausibleName(name)) {
       name = pendingName ?? '';
     }
@@ -84,6 +136,7 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
       ScannedItem(
         itemName: name,
         price: price,
+        quantity: quantity,
         suggestedCategoryId: matchCategoryId(name),
       ),
     );
@@ -96,6 +149,113 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
     purchaseDateHasTime: purchaseDate?.hasTime ?? false,
     adjustments: List<ReceiptAdjustment>.unmodifiable(adjustments),
     totalPaid: totalPaid,
+  );
+}
+
+/// The table header of an online order receipt with a Variation column.
+bool _isVariationHeader(String line) {
+  final lower = ' ${line.toLowerCase()} ';
+  return const ['variation', 'variations', 'variasi']
+      .any((word) => _containsWholeWord(lower, word));
+}
+
+/// A receipt that prints a quantity column.
+bool _isQuantityHeader(String line) {
+  final lower = ' ${line.toLowerCase()} ';
+  return const ['qty', 'quantity', 'kuantiti']
+      .any((word) => _containsWholeWord(lower, word));
+}
+
+final RegExp _unitPriceAndQuantity = RegExp(
+  r'\s+(\d+[.,]\d{2})\s+(\d{1,3})\s*$',
+);
+final RegExp _unitPriceOnly = RegExp(r'\s+(\d+[.,]\d{2})\s*$');
+final RegExp _quantityOnly = RegExp(r'\s+(\d{1,3})\s*$');
+
+/// Splits the unit price and quantity columns off the text in front of the
+/// line amount, so "Biscuit (390g) 12.00 1" becomes "Biscuit (390g)".
+///
+/// [unitPrice] and [quantity] are only returned when unit price x quantity
+/// equals [lineAmount], which proves the columns were read correctly. A lone
+/// trailing number is only taken as a quantity when the receipt has a
+/// quantity column, so a name such as "Panadol 10" is left alone elsewhere.
+({String name, double? unitPrice, int? quantity}) _readPriceColumns(
+  String text, {
+  required double lineAmount,
+  required bool hasQuantityColumn,
+}) {
+  final both = _unitPriceAndQuantity.firstMatch(text);
+  if (both != null) {
+    final unit = parseAmount(both.group(1)!);
+    final quantity = int.parse(both.group(2)!);
+    final name = text.substring(0, both.start);
+    if (unit != null &&
+        unit > 0 &&
+        quantity >= 1 &&
+        (unit * quantity - lineAmount).abs() < 0.015) {
+      return (name: name, unitPrice: unit, quantity: quantity);
+    }
+    return (name: name, unitPrice: null, quantity: null);
+  }
+
+  final unitOnly = _unitPriceOnly.firstMatch(text);
+  if (unitOnly != null) {
+    return (name: text.substring(0, unitOnly.start), unitPrice: null, quantity: null);
+  }
+
+  if (hasQuantityColumn) {
+    final quantityOnly = _quantityOnly.firstMatch(text);
+    if (quantityOnly != null) {
+      return (
+        name: text.substring(0, quantityOnly.start),
+        unitPrice: null,
+        quantity: null,
+      );
+    }
+  }
+
+  return (name: text, unitPrice: null, quantity: null);
+}
+
+/// A No. column value in front of the rest of a wrapped name: "2 20s)".
+final RegExp _leadingRowNumber = RegExp(r'^\d{1,3}\s+(?=[^\s(]*\))');
+
+bool _hasOpenBracket(String text) =>
+    '('.allMatches(text).length > ')'.allMatches(text).length;
+
+/// True when [text] closes a bracket opened on an earlier line: "20s) Classic".
+bool _closesBracket(String text) {
+  final close = text.indexOf(')');
+  if (close < 0) return false;
+  final open = text.indexOf('(');
+  return open < 0 || close < open;
+}
+
+int _wordCount(String text) =>
+    text.split(' ').where((word) => word.isNotEmpty).length;
+
+/// A short piece such as "20s)" that finishes a wrapped product name.
+bool _isNameContinuation(String text) =>
+    text.isNotEmpty &&
+    text.length <= 30 &&
+    _wordCount(text) <= 4 &&
+    text.contains(')');
+
+/// A variation such as "Classic" or "Dark Chocolate", too short to be the
+/// product itself when a longer product line sits just above it.
+bool _isShortFragment(String text) => _wordCount(text) <= 3 && text.length <= 30;
+
+/// The first line of a product name that wrapped: long, or with a bracket that
+/// is still open. A lone variation word left over from the row above is not.
+bool _looksLikeWrappedProduct(String text) =>
+    _hasOpenBracket(text) || _wordCount(text) >= 4;
+
+ScannedItem _renamed(ScannedItem item, String name) {
+  return ScannedItem(
+    itemName: name,
+    price: item.price,
+    quantity: item.quantity,
+    suggestedCategoryId: matchCategoryId(name),
   );
 }
 
@@ -202,7 +362,7 @@ ScannedItem parseSingleItemFromLines(List<String> lines) {
       .toList(growable: false);
 
   final isSummary = _isCheckoutSummary(normalised);
-  final total = _checkoutTotal(normalised);
+  final total = _checkoutTotal(normalised)?.amount;
   final price = total ?? _bestSingleItemPrice(normalised);
   final name = isSummary ? '' : _bestSingleItemName(normalised);
 
@@ -214,6 +374,121 @@ ScannedItem parseSingleItemFromLines(List<String> lines) {
     suggestedCategoryId: name.isEmpty ? null : matchCategoryId(name),
     alternatives: candidates.length >= 2 ? candidates : const <ScannedItem>[],
   );
+}
+
+/// UCD021: every item on an online checkout or order screenshot (Shopee,
+/// Lazada, TikTok Shop), with its price and quantity, and the amount to pay.
+///
+/// A checkout usually needs two screenshots: one of the item list and one of
+/// the payment details. Each screenshot is read on its own and the results are
+/// joined with [CheckoutScanResult.merge], so it does not matter which one
+/// holds which part.
+///
+/// An item is a line with a price and a quantity marker ("RM14.31 RM17.90
+/// x1"). The first amount is the price paid; a struck-out original price
+/// after it is ignored. The name is the longest text line above it since the
+/// previous item, because the product title is longer than the small print on
+/// the product photo. Add-ons such as "Allergy Care", instalment plans
+/// ("RM10.30 x 3 mth"), coins, vouchers, shipping and subtotals are never
+/// items.
+CheckoutScanResult parseCheckoutLines(List<String> lines) {
+  final normalised = lines
+      .map(_normaliseLine)
+      .where((line) => line.isNotEmpty && !_isAddressLine(line))
+      .toList(growable: false);
+
+  final items = <ScannedItem>[];
+  final candidates = <String>[];
+
+  for (final line in normalised) {
+    final lower = ' ${line.toLowerCase()} ';
+    final isNotItem =
+        _checkoutNotItemWords.any((word) => _containsWholeWord(lower, word)) ||
+        _negativeAmount.hasMatch(line);
+    final amounts = _anyAmount.allMatches(line).toList();
+    final quantity = _quantityMarker.firstMatch(line);
+
+    if (!isNotItem && amounts.isNotEmpty && quantity != null) {
+      final price = parseAmount(amounts.first.group(2)!);
+      if (price != null && price > 0 && price <= _maxPlausiblePrice) {
+        final inline = _cleanCheckoutName(line.substring(0, amounts.first.start));
+        var name = '';
+        for (final candidate in [...candidates, inline]) {
+          if (!_isPlausibleName(candidate)) continue;
+          if (_letter.allMatches(candidate).length >
+              _letter.allMatches(name).length) {
+            name = candidate;
+          }
+        }
+        items.add(
+          ScannedItem(
+            itemName: name,
+            price: price,
+            quantity: int.parse(quantity.group(1)!).clamp(1, 999),
+            suggestedCategoryId: name.isEmpty ? null : matchCategoryId(name),
+          ),
+        );
+      }
+      candidates.clear();
+      continue;
+    }
+
+    if (isNotItem || amounts.isNotEmpty || _isDateOrTimeLine(line)) {
+      // Shipping, totals and add-ons separate one item from the next.
+      candidates.clear();
+      continue;
+    }
+
+    final candidate = _cleanCheckoutName(line);
+    if (_isPlausibleName(candidate) && !_isCheckoutHeader(candidate)) {
+      candidates.add(candidate);
+    }
+  }
+
+  final total = _checkoutTotal(normalised);
+  return CheckoutScanResult(
+    items: List<ScannedItem>.unmodifiable(items),
+    totalPayable: total?.amount,
+    totalRank: total?.rank ?? 0,
+  );
+}
+
+/// "x1", "x 2" or "×3" after a price. Not "x 3 mth", which is an instalment.
+final RegExp _quantityMarker = RegExp(
+  r'(?:^|\s)[x×]\s?(\d{1,3})(?![\d.,])(?!\s*(?:mth|months?|bulan))',
+  caseSensitive: false,
+);
+
+/// Lines with these words are never a purchased item on a checkout.
+const List<String> _checkoutNotItemWords = <String>[
+  'allergy care', 'insurance', 'protection', 'warranty', 'instalment',
+  'installment', 'mth', 'month', 'months', 'bulan', 'coins', 'coin',
+  'paylater', 'spaylater', 'balance', 'top up', 'add card', 'debit card',
+  'credit card', 'voucher',
+  'vouchers', 'discount', 'subtotal', 'sub total', 'shipping', 'delivery',
+  'sst', 'tax', 'total', 'saved', 'payment', 'locker', 'lockers',
+];
+
+/// Text above a product that is not its name: the shop, notes, links.
+bool _isCheckoutHeader(String line) {
+  final lower = ' ${line.toLowerCase()} ';
+  if (lower.startsWith(' mall ')) return true;
+  return const [
+    'official store', 'flagship store', 'learn more', 'protect yourself',
+    'message for seller', 'shipping option', 'view all', 'checkout',
+    'order summary', 'select or enter code', 'place order',
+  ].any((word) => _containsWholeWord(lower, word));
+}
+
+/// A product name without the "..." of a cut-off title or a shop badge.
+String _cleanCheckoutName(String raw) {
+  var name = raw.trim();
+  name = name.replaceFirst(
+    RegExp(r'^.*?(official|flagship)\s+store\s*\|?\s*', caseSensitive: false),
+    '',
+  );
+  name = name.replaceFirst(RegExp(r'(\.{2,}|…)\s*$'), '');
+  return _cleanItemName(name);
 }
 
 const List<String> _addressWords = <String>[
@@ -288,7 +563,7 @@ bool _isCheckoutSummary(List<String> lines) {
 /// The amount payable: "Total Paid" or "Amount to pay" first, then a plain
 /// "Total" or "Total (n items)". Subtotals and discount lines never count. The
 /// amount may sit on the line after its label.
-double? _checkoutTotal(List<String> lines) {
+({int rank, double amount})? _checkoutTotal(List<String> lines) {
   double? best;
   var bestRank = 0;
 
@@ -338,7 +613,7 @@ double? _checkoutTotal(List<String> lines) {
     bestRank = rank;
   }
 
-  return best;
+  return best == null ? null : (rank: bestRank, amount: best);
 }
 
 /// Lines that carry both a product name and an amount, for the choice list.

@@ -50,7 +50,7 @@ class CategoryIconPicker extends StatelessWidget {
                     ? tone.background
                     : tone.background.withValues(alpha: 0.45),
                 border: Border.all(
-                  color: isSelected ? adminGreen : Colors.transparent,
+                  color: isSelected ? adminPrimary : Colors.transparent,
                   width: 2,
                 ),
                 borderRadius: BorderRadius.circular(16),
@@ -71,7 +71,7 @@ class CategoryIconPicker extends StatelessWidget {
                       child: Icon(
                         Icons.check_circle,
                         size: 16,
-                        color: adminGreen,
+                        color: adminPrimary,
                       ),
                     ),
                 ],

@@ -19,7 +19,7 @@ then hide them from their owner without any error.
 | `receipts` | owner exists, has a photo, and some expense still points at it; an expense whose `receiptId` has no photo gets the link cleared |
 | `budgets` | owner, positive amount, weekly or monthly, start and end dates |
 | `notifications` | owner, `status`, `type` |
-| `shoppingLists` | `studentId`, `createdAt`, each item's `listId` and `inputMethod` |
+| `shoppingLists` | `studentId`, `createdAt`, each item's `inputMethod` and price |
 
 A legacy expense that only has `userId` is **invisible** in the app: queries and
 rules use `studentId`. That is the main reason to run this once.

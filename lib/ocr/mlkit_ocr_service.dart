@@ -9,8 +9,7 @@ import 'receipt_parser.dart';
 /// `google_mlkit_text_recognition` 1.0.1.
 ///
 /// The picked image is handed to ML Kit as an [InputImage] built from its file
-/// path and is never uploaded: Cloud Storage is not enabled for this project,
-/// so `receiptImageUrl` stays null for every expense created from a receipt.
+/// path. Receipt photos are stored separately in Firestore after review.
 class MlKitOcrService implements OcrService {
   MlKitOcrService({TextRecognizer? recognizer})
     : _recognizer =

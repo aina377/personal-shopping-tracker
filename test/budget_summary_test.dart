@@ -222,7 +222,6 @@ Expense _expense({
     hasTime: hasTime,
     source: ExpenseSource.manual,
     note: '',
-    receiptImageUrl: null,
     createdAt: createdAt ?? date,
     updatedAt: createdAt ?? date,
   );

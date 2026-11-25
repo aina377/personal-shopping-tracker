@@ -68,6 +68,14 @@ const Map<String, List<String>> categoryKeywords = <String, List<String>>{
     'groceries', 'grocery', 'pasar', 'market', 'mydin', 'tesco', 'lotus',
     'giant', 'aeon', 'econsave', 'speedmart', '99 speedmart', 'jaya grocer',
     'village grocer', 'nsk', 'billion', 'sundry',
+    // Packaged snacks and sweets bought for the pantry. A chocolate bar or a
+    // snack eaten as a meal stays in Food & Beverages ("chocolate bar",
+    // "snack"), which wins because the longer keyword is preferred.
+    'chocolate', 'choc', 'coklat', 'cocoa', 'wafer', 'cracker', 'crackers',
+    'chips', 'kerepek', 'candy', 'gula gula', 'gummy', 'party pack',
+    'snack pack', 'jack n jill', 'cloud 9', 'munchy', 'apollo', 'mamee',
+    'julie', 'hup seng', 'tiger biscuit', 'oreo', 'cadbury', 'kitkat',
+    'kit kat', 'pringles', 'twisties', 'super ring', 'gardenia',
   ],
   'personal-care': <String>[
     'shampoo', 'syampu', 'conditioner', 'sabun', 'soap', 'body wash',

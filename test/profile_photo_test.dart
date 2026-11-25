@@ -14,8 +14,7 @@ UserProfile _profile({String name = 'Aina', String? photo}) => UserProfile(
   email: 'aina@example.com',
   displayName: name,
   role: UserRole.student,
-  profileImageUrl: null,
-  profileImageBase64: photo,
+    profileImageBase64: photo,
   createdAt: null,
   updatedAt: null,
 );
@@ -80,8 +79,7 @@ void main() {
           email: '',
           displayName: '',
           role: UserRole.admin,
-          profileImageUrl: null,
-          createdAt: null,
+                    createdAt: null,
           updatedAt: null,
         ),
       );

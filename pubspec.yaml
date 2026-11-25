@@ -47,6 +47,7 @@ dependencies:
   share_plus: ^13.3.1
   path_provider: ^2.1.6
   image: ^4.3.0
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   flutter_test:
@@ -69,6 +70,23 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Plus Jakarta Sans (SIL Open Font License, see
+  # assets/fonts/PlusJakartaSans-OFL.txt), bundled so the app looks the same
+  # on every device without downloading anything at run time.
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/PlusJakartaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/PlusJakartaSans-ExtraBold.ttf
+          weight: 800
 
   # To add assets to your application, add an assets section, like this:
   # assets:

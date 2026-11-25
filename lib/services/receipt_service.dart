@@ -26,7 +26,9 @@ class ReceiptService {
   static String describeFailure(Object error) {
     if (error is FirebaseException) {
       if (error.code == 'permission-denied') {
-        return 'the database refused it (publish the latest firestore.rules)';
+        return 'Firebase refused the photo. Publish firestore.rules with '
+            '`firebase deploy --only firestore:rules --project '
+            'personal-shopping-tracke-9b3a0`';
       }
       if (error.code == 'unavailable' || error.code == 'deadline-exceeded') {
         return 'there is no connection';

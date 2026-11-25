@@ -86,7 +86,6 @@ class BudgetService {
 
     batch.set(settingsReference, <String, dynamic>{
       'activeBudgetId': budgetReference.id,
-      'activePeriod': period.storageValue,
       'updatedAt': FieldValue.serverTimestamp(),
     });
     await batch.commit();
@@ -102,7 +101,6 @@ class BudgetService {
         .doc('budget')
         .set(<String, dynamic>{
           'activeBudgetId': budget.id,
-          'activePeriod': budget.period.storageValue,
           'updatedAt': FieldValue.serverTimestamp(),
         });
   }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../models/shopping_list.dart';
+import '../widgets/quantity_stepper.dart';
+import '../widgets/ui/ui.dart';
 import 'shopping_messages.dart';
 
 /// What the student typed in the add / update sheet.
@@ -23,14 +25,18 @@ class ShoppingItemDraft {
 ///
 /// Returns null when the student cancels, which must save nothing.
 /// [existingItem] switches the sheet to update mode. [initialName] and
-/// [initialPrice] pre-fill the form after an optional image scan, and
-/// [scanNotice] tells the student what to check before "Add to list".
+/// [initialPrice] (and [initialQuantity]) pre-fill the form after an
+/// optional image scan, and [scanNotice] tells the student what to check
+/// before "Add to list". [submitLabel] replaces "Add to list" when the sheet
+/// only edits a scanned line that is not saved yet.
 Future<ShoppingItemDraft?> showShoppingItemEditor({
   required BuildContext context,
   ShoppingListItem? existingItem,
   String? initialName,
   double? initialPrice,
+  int? initialQuantity,
   String? scanNotice,
+  String? submitLabel,
 }) {
   return showModalBottomSheet<ShoppingItemDraft>(
     context: context,
@@ -39,7 +45,9 @@ Future<ShoppingItemDraft?> showShoppingItemEditor({
       existingItem: existingItem,
       initialName: initialName,
       initialPrice: initialPrice,
+      initialQuantity: initialQuantity,
       scanNotice: scanNotice,
+      submitLabel: submitLabel,
     ),
   );
 }
@@ -53,13 +61,17 @@ class _ShoppingItemEditorSheet extends StatefulWidget {
     this.existingItem,
     this.initialName,
     this.initialPrice,
+    this.initialQuantity,
     this.scanNotice,
+    this.submitLabel,
   });
 
   final ShoppingListItem? existingItem;
   final String? initialName;
   final double? initialPrice;
+  final int? initialQuantity;
   final String? scanNotice;
+  final String? submitLabel;
 
   @override
   State<_ShoppingItemEditorSheet> createState() =>
@@ -84,7 +96,7 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
       text: price == null ? '' : price.toStringAsFixed(2),
     );
     _quantityController = TextEditingController(
-      text: '${existing?.quantity ?? 1}',
+      text: '${existing?.quantity ?? widget.initialQuantity ?? 1}',
     );
   }
 
@@ -116,7 +128,7 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         24,
-        24,
+        0,
         24,
         24 + MediaQuery.viewInsetsOf(context).bottom,
       ),
@@ -127,35 +139,57 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                isNew ? 'Add potential purchase' : 'Update item',
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'This is a planned purchase only. It will not record an actual expense.',
-                style: TextStyle(color: Colors.grey),
+              Row(
+                children: [
+                  GradientIconTile(
+                    icon: isNew
+                        ? Icons.add_shopping_cart_rounded
+                        : Icons.edit_note_rounded,
+                    colors: AppColors.iris,
+                    size: 48,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isNew ? 'Add potential purchase' : 'Update item',
+                          style: const TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'This is a planned purchase only. It will not record an actual expense.',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               if (widget.scanNotice != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  widget.scanNotice!,
-                  style: TextStyle(
-                    color: Colors.orange.shade800,
-                    fontWeight: FontWeight.w600,
-                  ),
+                const SizedBox(height: 14),
+                InfoBanner(
+                  icon: Icons.document_scanner_rounded,
+                  color: AppColors.warning,
+                  message: widget.scanNotice!,
                 ),
               ],
               const SizedBox(height: 20),
               TextFormField(
                 controller: _nameController,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Item name',
                   prefixIcon: Icon(Icons.shopping_bag_outlined),
-                  border: OutlineInputBorder(),
+                  fillColor: AppColors.surfaceAlt,
                 ),
                 validator: (value) => value == null || value.trim().isEmpty
                     ? ShoppingMessages.itemNameRequired
@@ -167,11 +201,11 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Price per item (RM)',
                   prefixIcon: Icon(Icons.payments_outlined),
                   prefixText: 'RM ',
-                  border: OutlineInputBorder(),
+                  fillColor: AppColors.surfaceAlt,
                 ),
                 validator: (value) {
                   final price = double.tryParse(value?.trim() ?? '');
@@ -181,14 +215,17 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
                 },
               ),
               const SizedBox(height: 14),
-              TextFormField(
-                controller: _quantityController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Quantity',
-                  prefixIcon: Icon(Icons.numbers_outlined),
-                  border: OutlineInputBorder(),
+              Text(
+                'Quantity',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
+                  color: AppColors.inkSoft,
                 ),
+              ),
+              const SizedBox(height: 8),
+              QuantityStepper(
+                controller: _quantityController,
                 validator: (value) {
                   final quantity = int.tryParse(value?.trim() ?? '');
                   return quantity == null || quantity <= 0
@@ -197,10 +234,14 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
                 },
               ),
               const SizedBox(height: 24),
-              FilledButton.icon(
+              GradientButton(
                 onPressed: _submit,
-                icon: const Icon(Icons.save_outlined),
-                label: Text(isNew ? 'Add to list' : 'Save changes'),
+                icon: isNew
+                    ? Icons.add_shopping_cart_rounded
+                    : Icons.check_circle_rounded,
+                label:
+                    widget.submitLabel ??
+                    (isNew ? 'Add to list' : 'Save changes'),
               ),
             ],
           ),

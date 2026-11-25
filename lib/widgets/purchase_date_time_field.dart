@@ -7,6 +7,7 @@ import 'package:flutter/cupertino.dart'
         CupertinoTextThemeData;
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
 import '../utils/expense_format.dart';
 
 /// Returns the current local time. Screens take one so tests can replace it
@@ -46,8 +47,8 @@ class PurchaseDateTimeField extends StatefulWidget {
   final bool enabled;
   final Clock clock;
 
-  static const Color _primary = Color(0xFF547A65);
-  static const Color _border = Color(0xFFE0E5DE);
+  static Color get _primary => AppColors.primaryDeep;
+  static Color get _border => AppColors.border;
 
   /// Tooltips, also read out by screen readers.
   static const String addTimeLabel = 'Add time';
@@ -136,10 +137,7 @@ class _PurchaseDateTimeFieldState extends State<PurchaseDateTimeField> {
     final picked = await showModalBottomSheet<TimeOfDay>(
       context: context,
       useSafeArea: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      showDragHandle: false,
       builder: (context) => _TimeWheelSheet(
         initial: DateTime(
           day.year,
@@ -229,7 +227,17 @@ class _TileIcon extends StatelessWidget {
     return SizedBox(
       width: 48,
       height: 48,
-      child: Icon(icon, size: 20, color: PurchaseDateTimeField._primary),
+      child: Center(
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: AppColors.primarySoft,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 18, color: PurchaseDateTimeField._primary),
+        ),
+      ),
     );
   }
 }
@@ -254,16 +262,19 @@ class _PickerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
+      color: AppColors.surfaceAlt,
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
           padding: const EdgeInsets.fromLTRB(2, 6, 10, 6),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: PurchaseDateTimeField._border),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: PurchaseDateTimeField._border,
+              width: 1.2,
+            ),
           ),
           child: Row(
             children: [
@@ -275,15 +286,22 @@ class _PickerTile extends StatelessWidget {
                   children: [
                     Text(
                       label,
-                      style: const TextStyle(color: Colors.grey, fontSize: 12),
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       value,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: muted ? Colors.grey : null,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        color: muted
+                            ? AppColors.muted
+                            : AppColors.ink,
                       ),
                     ),
                   ],
@@ -313,7 +331,7 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
 
   @override
   Widget build(BuildContext context) {
-    const primary = PurchaseDateTimeField._primary;
+    final primary = PurchaseDateTimeField._primary;
 
     return SafeArea(
       child: Column(
@@ -334,7 +352,7 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
                   child: Text(
                     'Purchase time',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5),
                   ),
                 ),
                 TextButton(
@@ -345,7 +363,7 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
                   style: TextButton.styleFrom(foregroundColor: primary),
                   child: const Text(
                     'Done',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                    style: TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
               ],
@@ -354,13 +372,14 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
           SizedBox(
             height: 216,
             child: CupertinoTheme(
-              data: const CupertinoThemeData(
+              data: CupertinoThemeData(
                 brightness: Brightness.light,
                 primaryColor: primary,
                 textTheme: CupertinoTextThemeData(
                   dateTimePickerTextStyle: TextStyle(
-                    color: Color(0xFF1F2A24),
+                    color: AppColors.ink,
                     fontSize: 22,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -368,7 +387,7 @@ class _TimeWheelSheetState extends State<_TimeWheelSheet> {
                 mode: CupertinoDatePickerMode.time,
                 use24hFormat: false,
                 initialDateTime: widget.initial,
-                backgroundColor: Colors.white,
+                backgroundColor: AppColors.surface,
                 onDateTimeChanged: (value) => _selected = value,
               ),
             ),

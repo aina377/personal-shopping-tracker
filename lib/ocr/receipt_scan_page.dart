@@ -15,14 +15,16 @@ import '../services/receipt_image.dart';
 import '../services/receipt_service.dart';
 import '../widgets/category_badge.dart';
 import '../widgets/purchase_date_time_field.dart';
+import '../widgets/quantity_stepper.dart';
 import 'mlkit_ocr_service.dart';
 import 'ocr_service.dart';
+import '../widgets/ui/ui.dart';
 
 /// UCD007 Scan Receipt.
 ///
 /// Take Photo or Upload from Gallery, read the receipt with on-device OCR,
-/// review and correct every extracted line, and only then save the lines as
-/// expenses with the source "receipt". The image itself is never uploaded.
+/// review and correct every extracted line, then save the lines as expenses
+/// with the source "receipt" and store the photo in Firestore.
 class ReceiptScanPage extends StatefulWidget {
   const ReceiptScanPage({required this.studentId, super.key});
 
@@ -35,9 +37,8 @@ class ReceiptScanPage extends StatefulWidget {
 enum _ScanStage { chooseSource, processing, review, unreadable }
 
 class _ReceiptScanPageState extends State<ReceiptScanPage> {
-  static const Color _background = Color(0xFFF7F8F5);
-  static const Color _primary = Color(0xFF547A65);
-  static const Color _border = Color(0xFFE0E5DE);
+  static Color get _background => AppColors.background;
+  static Color get _primary => AppColors.primaryDeep;
 
   static const String _unreadableMessage =
       'Unable to read the receipt. Please retake the photo or enter the '
@@ -57,8 +58,10 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   final _formKey = GlobalKey<FormState>();
   final ImagePicker _imagePicker = ImagePicker();
   final OcrService _ocrService = MlKitOcrService();
-  final ExpenseService _expenseService = ExpenseService();
-  final ReceiptService _receiptService = ReceiptService();
+  // Created on first use (when saving), so the screen can be drawn without
+  // Firebase.
+  late final ExpenseService _expenseService = ExpenseService();
+  late final ReceiptService _receiptService = ReceiptService();
 
   final List<_ReceiptRow> _rows = <_ReceiptRow>[];
 
@@ -394,10 +397,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       child: Scaffold(
         backgroundColor: _background,
         appBar: AppBar(
-          title: const Text(
-            'Scan Receipt',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
+          title: const AppPageTitle('Scan Receipt', overline: 'Smart scan'),
           backgroundColor: _background,
         ),
         body: SafeArea(child: _buildBody()),
@@ -420,39 +420,100 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
 
   Widget _buildSourceChooser() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Scan your receipt',
-            style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
+          FadeSlideIn(
+            child: GradientHeroCard(
+              gradient: AppGradients.hero,
+              glowColor: AppColors.night,
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.spark,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'ON-DEVICE OCR',
+                            style: TextStyle(
+                              color: AppColors.night,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Scan your receipt',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 23,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.6,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'The receipt is read on this phone only. The image '
+                          'is not uploaded anywhere.',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.75),
+                            fontSize: 13.5,
+                            height: 1.45,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  const _ScanIllustration(),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'The receipt is read on this phone only. The image is not '
-            'uploaded anywhere.',
-            style: TextStyle(color: Colors.grey, fontSize: 14),
+          const SizedBox(height: 22),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 90),
+            child: _SourceCard(
+              icon: Icons.photo_library_rounded,
+              colors: AppColors.violet,
+              title: 'Upload from Gallery',
+              subtitle: 'Pick a receipt photo already saved on this device.',
+              onTap: () => _scan(ImageSource.gallery),
+            ),
           ),
-          const SizedBox(height: 28),
-          _SourceCard(
-            icon: Icons.photo_library_outlined,
-            title: 'Upload from Gallery',
-            subtitle: 'Pick a receipt photo already saved on this device.',
-            onTap: () => _scan(ImageSource.gallery),
+          const SizedBox(height: 12),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 160),
+            child: _SourceCard(
+              icon: Icons.photo_camera_rounded,
+              colors: AppColors.sky,
+              title: 'Take Photo',
+              subtitle: 'Use the camera to capture the receipt now.',
+              onTap: () => _scan(ImageSource.camera),
+            ),
           ),
-          const SizedBox(height: 14),
-          _SourceCard(
-            icon: Icons.photo_camera_outlined,
-            title: 'Take Photo',
-            subtitle: 'Use the camera to capture the receipt now.',
-            onTap: () => _scan(ImageSource.camera),
-          ),
-          const SizedBox(height: 24),
-          _InfoBanner(
-            text:
-                'Every item read from the receipt is shown for review. '
-                'Nothing is saved until you confirm it.',
+          const SizedBox(height: 22),
+          const FadeSlideIn(
+            delay: Duration(milliseconds: 220),
+            child: _InfoBanner(
+              text:
+                  'Every item read from the receipt is shown for review. '
+                  'Nothing is saved until you confirm it.',
+            ),
           ),
         ],
       ),
@@ -460,13 +521,28 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   }
 
   Widget _buildProcessing() {
-    return const Center(
+    return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          CircularProgressIndicator(color: _primary),
-          SizedBox(height: 18),
-          Text('Reading the receipt...'),
+          _ScanningIndicator(),
+          SizedBox(height: 26),
+          Text(
+            'Reading the receipt...',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+          SizedBox(height: 6),
+          Text(
+            'Finding items, prices and the date',
+            style: TextStyle(
+              color: AppColors.muted,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );
@@ -478,54 +554,24 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 20),
-          Icon(
-            Icons.receipt_long_outlined,
-            size: 72,
-            color: Colors.red.shade300,
+          const EmptyState(
+            icon: Icons.receipt_long_rounded,
+            colors: AppColors.rose,
+            title: _unreadableMessage,
           ),
-          const SizedBox(height: 18),
-          const Text(
-            _unreadableMessage,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 28),
-          SizedBox(
-            height: 54,
-            child: ElevatedButton.icon(
-              onPressed: _restart,
-              icon: const Icon(Icons.refresh),
-              label: const Text(
-                'Try Another Image',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
+          const SizedBox(height: 8),
+          GradientButton(
+            onPressed: _restart,
+            icon: Icons.refresh_rounded,
+            label: 'Try Another Image',
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 54,
-            child: OutlinedButton.icon(
-              onPressed: () => Navigator.of(context).pop(false),
-              icon: const Icon(Icons.edit_outlined),
-              label: const Text(
-                'Enter Expense Manually',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _primary,
-                side: const BorderSide(color: _primary),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).pop(false),
+            icon: const Icon(Icons.edit_note_rounded),
+            label: const Text('Enter Expense Manually'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
             ),
           ),
         ],
@@ -544,38 +590,65 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         if (!_edited) setState(() => _edited = true);
       },
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Review the extracted items',
-              style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Review the extracted items',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                ),
+                StatusPill(
+                  label:
+                      '${_rows.length} ${_rows.length == 1 ? 'item' : 'items'}',
+                  color: AppColors.primaryDeep,
+                  icon: Icons.auto_awesome_rounded,
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               'Check and correct the name, price, quantity and category of '
               'each item, and the purchase date and time. ${_rows.length} '
               '${_rows.length == 1 ? 'item' : 'items'} found.',
-              style: const TextStyle(color: Colors.grey, fontSize: 14),
+              style: TextStyle(
+                color: AppColors.muted,
+                fontSize: 13.5,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
+              ),
             ),
             const SizedBox(height: 18),
             if (imagePath != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Image.file(
-                  File(imagePath),
-                  height: 140,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) =>
-                      const SizedBox.shrink(),
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadii.lg),
+                  boxShadow: AppShadows.soft,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadii.lg),
+                  child: Image.file(
+                    File(imagePath),
+                    height: 150,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const SizedBox.shrink(),
+                  ),
                 ),
               ),
             const SizedBox(height: 18),
             const Text(
               'Purchase date and time',
-              style: TextStyle(fontWeight: FontWeight.w600),
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
             ),
             const SizedBox(height: 6),
             Text(
@@ -587,7 +660,11 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                         : 'Date and time read from the receipt.'
                   : 'No date was detected on the receipt, so today is used. '
                         'Change it if the purchase was on another day.',
-              style: const TextStyle(color: Colors.grey, fontSize: 13),
+              style: TextStyle(
+                color: AppColors.muted,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
             ),
             const SizedBox(height: 10),
             PurchaseDateTimeField(
@@ -612,84 +689,39 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                 child: _buildRowCard(index),
               ),
             if (_rows.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Text(
-                  'No items were read from this receipt. Scan it again or '
-                  'enter the expense manually.',
-                  style: TextStyle(color: Colors.grey),
-                ),
+              const EmptyState(
+                icon: Icons.receipt_long_rounded,
+                colors: AppColors.amber,
+                compact: true,
+                title: 'No items were read from this receipt.',
+                message: 'Scan it again or enter the expense manually.',
               ),
             const SizedBox(height: 4),
             _buildReconciliation(),
             const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: ElevatedButton.icon(
-                onPressed: _isSaving || _rows.isEmpty
-                    ? null
-                    : _saveReviewedItems,
-                icon: _isSaving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.save_outlined),
-                label: Text(
-                  _isSaving ? 'Saving...' : 'Save Expenses',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _primary,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-              ),
+            GradientButton(
+              onPressed: _rows.isEmpty ? null : _saveReviewedItems,
+              busy: _isSaving,
+              icon: Icons.check_circle_rounded,
+              label: _isSaving ? 'Saving...' : 'Save Expenses',
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: OutlinedButton.icon(
-                onPressed: _isSaving ? null : _scanAnother,
-                icon: const Icon(Icons.document_scanner_outlined),
-                label: const Text(
-                  'Scan Another Receipt',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _primary,
-                  side: const BorderSide(color: _primary),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
+            OutlinedButton.icon(
+              onPressed: _isSaving ? null : _scanAnother,
+              icon: const Icon(Icons.document_scanner_rounded),
+              label: const Text('Scan Another Receipt'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(54),
               ),
             ),
             const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: TextButton.icon(
-                onPressed: _isSaving ? null : _cancelReview,
-                icon: const Icon(Icons.close),
-                label: const Text(
-                  'Cancel',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.red.shade700,
-                ),
+            TextButton.icon(
+              onPressed: _isSaving ? null : _cancelReview,
+              icon: const Icon(Icons.close_rounded),
+              label: const Text('Cancel'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                minimumSize: const Size.fromHeight(50),
               ),
             ),
           ],
@@ -731,9 +763,9 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
 
     Widget line(String label, double value, {bool bold = false, Color? color}) {
       final style = TextStyle(
-        fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+        fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
         fontSize: bold ? 16 : 14,
-        color: color,
+        color: color ?? (bold ? AppColors.ink : AppColors.inkSoft),
       );
       final sign = value < 0 ? '-' : '';
       return Padding(
@@ -749,15 +781,27 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
     }
 
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _border),
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: appCardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const Row(
+            children: [
+              GradientIconTile(
+                icon: Icons.calculate_rounded,
+                colors: AppColors.sky,
+                size: 34,
+                glow: false,
+              ),
+              SizedBox(width: 10),
+              Text(
+                'Receipt check',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           line('Items total', items),
           if (discount != 0) line('Discount', discount),
           for (final voucher in voucherLines)
@@ -772,27 +816,30 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
           if (totalPaid != null) line('Total Paid on receipt', totalPaid),
           const SizedBox(height: 6),
           if (difference == null)
-            const Text(
+            Text(
               'Total Paid was not detected on the receipt, so the total '
               'could not be compared.',
-              style: TextStyle(color: Colors.grey, fontSize: 13),
+              style: TextStyle(
+                color: AppColors.muted,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
             )
           else if (matches)
-            Text(
-              'Matches the Total Paid on the receipt.',
-              style: TextStyle(color: Colors.green.shade700, fontSize: 13),
+            StatusPill(
+              label: 'Matches the Total Paid on the receipt.',
+              color: AppColors.safe,
+              icon: Icons.verified_rounded,
             )
           else
-            Text(
-              'Difference: ${difference < 0 ? '-' : '+'} RM '
-              '${difference.abs().toStringAsFixed(2)} '
-              '(calculated total minus Total Paid). Check the items above '
-              'before saving.',
-              style: TextStyle(
-                color: Colors.orange.shade800,
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-              ),
+            InfoBanner(
+              icon: Icons.warning_amber_rounded,
+              color: AppColors.warning,
+              message:
+                  'Difference: ${difference < 0 ? '-' : '+'} RM '
+                  '${difference.abs().toStringAsFixed(2)} '
+                  '(calculated total minus Total Paid). Check the items above '
+                  'before saving.',
             ),
         ],
       ),
@@ -803,25 +850,52 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
     final row = _rows[index];
 
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _border),
-      ),
+      padding: const EdgeInsets.all(16),
+      decoration: appCardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              'Item ${index + 1}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: AppGradients.primary,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '${index + 1}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Item ${index + 1}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
+              ],
             ),
           ),
           TextFormField(
             controller: row.nameController,
             textCapitalization: TextCapitalization.words,
+            // A corrected name is matched again, unless the student already
+            // picked the category themselves.
+            onChanged: (name) {
+              if (row.categoryChosenManually) return;
+              setState(() => row.categoryId = _catalogue.suggest(name));
+            },
             decoration: _fieldDecoration(
               label: 'Item name',
               icon: Icons.shopping_bag_outlined,
@@ -864,14 +938,10 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
               const SizedBox(width: 12),
               Expanded(
                 flex: 2,
-                child: TextFormField(
+                child: QuantityStepper(
                   controller: row.quantityController,
-                  keyboardType: TextInputType.number,
+                  enabled: !_isSaving,
                   onChanged: (_) => setState(() {}),
-                  decoration: _fieldDecoration(
-                    label: 'Qty',
-                    icon: Icons.numbers_outlined,
-                  ),
                   validator: _validateQuantity,
                 ),
               ),
@@ -879,6 +949,9 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
+            // Rebuilt when a suggestion changes the category, because
+            // initialValue is only read once.
+            key: ValueKey<(int, String?)>((row.id, row.categoryId)),
             initialValue: row.categoryId,
             isExpanded: true,
             decoration:
@@ -912,7 +985,10 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                 .toList(),
             onChanged: _isSaving
                 ? null
-                : (value) => setState(() => row.categoryId = value),
+                : (value) => setState(() {
+                    row.categoryId = value;
+                    row.categoryChosenManually = true;
+                  }),
             validator: (value) =>
                 value == null ? 'Please select a category' : null,
           ),
@@ -938,13 +1014,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       labelText: label,
       prefixIcon: Icon(icon),
       isDense: true,
-      filled: true,
-      fillColor: Colors.white,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: _border),
-      ),
+      fillColor: AppColors.surfaceAlt,
     );
   }
 }
@@ -964,17 +1034,19 @@ class _ReceiptRow {
     required String itemName,
     required double? price,
     required this.categoryId,
+    int quantity = 1,
   }) : nameController = TextEditingController(text: itemName),
        priceController = TextEditingController(
          text: price == null ? '' : price.toStringAsFixed(2),
        ),
-       quantityController = TextEditingController(text: '1'),
+       quantityController = TextEditingController(text: '$quantity'),
        noteController = TextEditingController();
 
   factory _ReceiptRow.fromScannedItem(ScannedItem item) {
     return _ReceiptRow(
       itemName: item.itemName,
       price: item.price,
+      quantity: item.quantity,
       // Null when no keyword matched, so the dropdown stays unselected and the
       // student chooses the category (SRS UCD007 alternative 2.3).
       categoryId: item.suggestedCategoryId,
@@ -992,6 +1064,10 @@ class _ReceiptRow {
   final TextEditingController noteController;
   String? categoryId;
 
+  /// True once the student picked the category from the dropdown. A
+  /// suggestion from the item name never replaces that choice.
+  bool categoryChosenManually = false;
+
   void dispose() {
     nameController.dispose();
     priceController.dispose();
@@ -1003,64 +1079,67 @@ class _ReceiptRow {
 class _SourceCard extends StatelessWidget {
   const _SourceCard({
     required this.icon,
+    required this.colors,
     required this.title,
     required this.subtitle,
     required this.onTap,
   });
 
   final IconData icon;
+  final List<Color> colors;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE0E5DE)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFEAF0EB),
-                  shape: BoxShape.circle,
+    return SoftCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          GradientIconTile(icon: icon, colors: colors, size: 52),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                    letterSpacing: -0.2,
+                  ),
                 ),
-                child: Icon(icon, color: const Color(0xFF547A65)),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(color: Colors.grey, fontSize: 13),
-                    ),
-                  ],
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 13,
+                    height: 1.35,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-              const Icon(Icons.chevron_right, color: Colors.grey),
-            ],
+              ],
+            ),
           ),
-        ),
+          const SizedBox(width: 8),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: colors.last.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(
+              Icons.arrow_forward_rounded,
+              size: 18,
+              color: colors.last,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1073,24 +1152,143 @@ class _InfoBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return InfoBanner(icon: Icons.fact_check_rounded, message: text);
+  }
+}
+
+/// A receipt with a glowing scan line, beside the title of the chooser.
+class _ScanIllustration extends StatelessWidget {
+  const _ScanIllustration();
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      width: 84,
+      height: 104,
       decoration: BoxDecoration(
-        color: const Color(0xFFEAF0EB),
-        borderRadius: BorderRadius.circular(14),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: AppShadows.glow(AppColors.spark, strength: 0.35),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          const Icon(Icons.info_outline, color: Color(0xFF547A65)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(color: Color(0xFF365744), fontSize: 13),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final width in const [44.0, 56.0, 36.0, 52.0, 30.0])
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  width: width,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE6E8F2),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+            ],
+          ),
+          Positioned(
+            left: -8,
+            right: -8,
+            top: 34,
+            child: Container(
+              height: 3,
+              decoration: BoxDecoration(
+                color: AppColors.lilac,
+                borderRadius: BorderRadius.circular(2),
+                boxShadow: AppShadows.glow(AppColors.lilac, strength: 0.8),
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A receipt being scanned: the scan line sweeps up and down while the text
+/// is read.
+class _ScanningIndicator extends StatefulWidget {
+  const _ScanningIndicator();
+
+  @override
+  State<_ScanningIndicator> createState() => _ScanningIndicatorState();
+}
+
+class _ScanningIndicatorState extends State<_ScanningIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 150,
+      height: 150,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppColors.primary.withValues(alpha: 0.08),
+      ),
+      alignment: Alignment.center,
+      child: Container(
+        width: 86,
+        height: 108,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+          boxShadow: AppShadows.lifted,
+        ),
+        padding: const EdgeInsets.fromLTRB(13, 15, 13, 12),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final width in const [46.0, 58.0, 38.0, 54.0, 32.0])
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 9),
+                    width: width,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE6E8F2),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+              ],
+            ),
+            AnimatedBuilder(
+              animation: _controller,
+              builder: (context, child) => Positioned(
+                left: -10,
+                right: -10,
+                top: Curves.easeInOut.transform(_controller.value) * 78,
+                child: child!,
+              ),
+              child: Container(
+                height: 3,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [AppColors.lilac, AppColors.primary],
+                  ),
+                  borderRadius: BorderRadius.circular(2),
+                  boxShadow: AppShadows.glow(AppColors.lilac, strength: 0.9),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

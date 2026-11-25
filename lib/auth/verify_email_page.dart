@@ -2,11 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/ui/ui.dart';
 import 'auth_service.dart';
-
-const Color _primaryGreen = Color(0xFF547A65);
-const Color _lightGreen = Color(0xFFE2EEE5);
-const Color _backgroundColor = Color(0xFFF7F8F5);
+import 'auth_widgets.dart';
 
 /// Seconds before the verification email can be sent again.
 const int kVerifyResendCooldownSeconds = 60;
@@ -186,131 +184,106 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
   @override
   Widget build(BuildContext context) {
     final canResend = _secondsLeft <= 0 && !_busy;
+    final compact = isCompactAuthLayout(context);
 
-    return Scaffold(
-      backgroundColor: _backgroundColor,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 84,
-                      height: 84,
-                      decoration: const BoxDecoration(
-                        color: _lightGreen,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.mark_email_unread_outlined,
-                        size: 40,
-                        color: _primaryGreen,
-                      ),
+    // The aurora stays still here: the widget tests for this page wait for
+    // every animation to finish.
+    return AuthScaffold(
+      animate: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!compact) ...[
+            const Center(
+              child: AuthBrandMark(icon: Icons.mark_email_unread_rounded),
+            ),
+            const SizedBox(height: 30),
+          ],
+          AuthHeading(
+            overline: compact ? null : 'One last step',
+            title: 'Verify your email',
+            subtitle:
+                'We sent a link to ${widget.email}. Open it to confirm '
+                'this address, then come back here.',
+          ),
+          SizedBox(height: compact ? 18 : 26),
+          AuthCard(
+            compact: compact,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GradientIconTile(
+                      icon: Icons.autorenew_rounded,
+                      colors: AppColors.cyanPair,
+                      size: 38,
+                      glow: false,
                     ),
-                  ),
-                  const SizedBox(height: 22),
-                  const Text(
-                    'Verify your email',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'We sent a link to ${widget.email}. Open it to confirm '
-                    'this address, then come back here.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.grey,
-                      fontSize: 15,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'This page continues by itself once the link is opened. '
-                    'Check your spam folder if it does not arrive.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey, fontSize: 13, height: 1.4),
-                  ),
-                  if (_message != null) ...[
-                    const SizedBox(height: 18),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: _messageIsError
-                            ? Colors.red.shade50
-                            : _lightGreen,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+                    SizedBox(width: 12),
+                    Expanded(
                       child: Text(
-                        _message!,
+                        'This page continues by itself once the link is '
+                        'opened. Check your spam folder if it does not '
+                        'arrive.',
                         style: TextStyle(
-                          color: _messageIsError
-                              ? Colors.red.shade700
-                              : const Color(0xFF2F4F3E),
+                          color: AppColors.inkSoft,
+                          fontSize: 13.5,
+                          height: 1.45,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
                   ],
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    height: 52,
-                    child: FilledButton(
-                      onPressed: _busy ? null : () => _check(),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _primaryGreen,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: _busy
-                          ? const SizedBox(
-                              height: 22,
-                              width: 22,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text("I've verified my email"),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 52,
-                    child: OutlinedButton(
-                      onPressed: canResend ? _resend : null,
-                      style: OutlinedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: Text(
-                        canResend
-                            ? 'Send the email again'
-                            : 'Send again in ${_secondsLeft}s',
-                      ),
-                    ),
-                  ),
+                ),
+                if (_message != null) ...[
                   const SizedBox(height: 16),
-                  TextButton(
-                    onPressed: _busy ? null : _startOver,
-                    child: const Text('Wrong email address? Start again'),
-                  ),
-                  TextButton(
-                    onPressed: _busy ? null : _signOut,
-                    child: const Text('Sign out'),
-                  ),
+                  AuthNotice(message: _message!, isError: _messageIsError),
                 ],
-              ),
+                const SizedBox(height: 20),
+                GradientButton(
+                  label: "I've verified my email",
+                  icon: Icons.verified_rounded,
+                  busy: _busy,
+                  onPressed: () => _check(),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: canResend ? _resend : null,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  icon: Icon(
+                    canResend ? Icons.send_rounded : Icons.timer_outlined,
+                    size: 19,
+                  ),
+                  label: Text(
+                    canResend
+                        ? 'Send the email again'
+                        : 'Send again in ${_secondsLeft}s',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: _busy ? null : _startOver,
+                  child: const Text('Wrong email address? Start again'),
+                ),
+              ],
             ),
           ),
-        ),
+          const SizedBox(height: 16),
+          Center(
+            child: TextButton.icon(
+              onPressed: _busy ? null : _signOut,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white.withValues(alpha: 0.85),
+              ),
+              icon: const Icon(Icons.logout_rounded, size: 18),
+              label: const Text('Sign out'),
+            ),
+          ),
+        ],
       ),
     );
   }

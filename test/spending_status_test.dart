@@ -113,7 +113,6 @@ Expense _expense({required double price, required int quantity}) {
     dateTime: DateTime(2026, 11, 10),
     source: ExpenseSource.manual,
     note: '',
-    receiptImageUrl: null,
     createdAt: DateTime(2026, 11, 10),
     updatedAt: DateTime(2026, 11, 10),
   );
@@ -122,12 +121,10 @@ Expense _expense({required double price, required int quantity}) {
 ShoppingListItem _item({required double price, required int quantity}) {
   return ShoppingListItem(
     itemId: 'item',
-    listId: 'student',
     itemName: 'Planned item',
     price: price,
     quantity: quantity,
     inputMethod: ShoppingItemInputMethod.manual,
-    imageUrl: null,
     createdAt: DateTime(2026, 11, 10),
   );
 }

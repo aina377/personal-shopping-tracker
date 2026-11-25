@@ -143,8 +143,8 @@ class ReportExportService {
       title: titleFor(report),
       author: 'Personal Shopping Tracker',
     );
-    const green = PdfColor.fromInt(0xFF547A65);
-    const lightGreen = PdfColor.fromInt(0xFFE2EEE5);
+    const brand = PdfColor.fromInt(0xFF4F46E5);
+    const brandTint = PdfColor.fromInt(0xFFEEF0FF);
 
     pw.Widget heading(String text) => pw.Padding(
       padding: const pw.EdgeInsets.only(top: 16, bottom: 6),
@@ -167,9 +167,9 @@ class ReportExportService {
           fontWeight: pw.FontWeight.bold,
           fontSize: 9,
         ),
-        headerDecoration: const pw.BoxDecoration(color: green),
+        headerDecoration: const pw.BoxDecoration(color: brand),
         cellStyle: const pw.TextStyle(fontSize: 9),
-        oddRowDecoration: const pw.BoxDecoration(color: lightGreen),
+        oddRowDecoration: const pw.BoxDecoration(color: brandTint),
         cellAlignments: alignments,
         border: null,
       );
@@ -182,7 +182,7 @@ class ReportExportService {
         header: (context) => pw.Container(
           padding: const pw.EdgeInsets.only(bottom: 8),
           decoration: const pw.BoxDecoration(
-            border: pw.Border(bottom: pw.BorderSide(color: green, width: 2)),
+            border: pw.Border(bottom: pw.BorderSide(color: brand, width: 2)),
           ),
           child: pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -190,7 +190,7 @@ class ReportExportService {
               pw.Text(
                 'Personal Shopping Tracker',
                 style: pw.TextStyle(
-                  color: green,
+                  color: brand,
                   fontWeight: pw.FontWeight.bold,
                 ),
               ),

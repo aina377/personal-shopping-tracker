@@ -1,118 +1,65 @@
 import 'package:flutter/material.dart';
 
-/// Brand green used across the application.
-///
-/// Redeclared here so the admin screens stay self-contained and do not have to
-/// import `main.dart`.
-const Color adminGreen = Color(0xFF547A65);
+import '../widgets/ui/ui.dart';
 
-/// Darker end of the header gradient.
-const Color adminGreenDeep = Color(0xFF3B5E4B);
+/// Brand indigo, from the shared design system.
+const Color adminPrimary = AppColors.primary;
 
-/// Page background, the same cream the student screens use.
-const Color adminBackground = Color(0xFFF7F8F5);
+/// Deeper indigo for text and icons on light surfaces.
+Color get adminPrimaryDeep => AppColors.primaryDeep;
+
+/// Page background, the same cool white the student screens use.
+Color get adminBackground => AppColors.background;
 
 /// Hairline around white cards.
-const Color adminBorder = Color(0xFFE7EAE5);
+Color get adminBorder => AppColors.border;
 
 /// Ink colour for headings and values.
-const Color adminInk = Color(0xFF1F2A24);
+Color get adminInk => AppColors.ink;
+
+/// Accent of the administrator's console: a cool teal that sits on the
+/// midnight header.
+const Color adminAccent = Color(0xFF22D3EE);
 
 /// White rounded card used by every admin list and panel.
-BoxDecoration adminCardDecoration({double radius = 20}) {
-  return BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(radius),
-    border: Border.all(color: adminBorder),
-  );
+BoxDecoration adminCardDecoration({double radius = AppRadii.lg}) {
+  return appCardDecoration(radius: radius);
 }
 
-/// Two-line page title: the app name in small caps over the screen name, the
-/// same pattern the student dashboard uses.
+/// Two-line page title: "ADMINISTRATION" over the screen name.
 class AdminAppBarTitle extends StatelessWidget {
-  const AdminAppBarTitle(this.title, {super.key});
+  const AdminAppBarTitle(this.title, {this.light = false, super.key});
 
   final String title;
+  final bool light;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'ADMINISTRATION',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          title,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-        ),
-      ],
-    );
+    return AppPageTitle(title, overline: 'Administration', light: light);
   }
 }
 
-/// Floating snack bar with rounded corners, used for every admin message.
+/// Floating message used for every admin confirmation and error.
 void showAdminMessage(
   BuildContext context,
   String message, {
   bool isError = false,
 }) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        backgroundColor: isError ? Colors.red.shade700 : adminGreenDeep,
-        content: Row(
-          children: [
-            Icon(
-              isError ? Icons.error_outline : Icons.check_circle_outline,
-              color: Colors.white,
-              size: 20,
-            ),
-            const SizedBox(width: 10),
-            Expanded(child: Text(message)),
-          ],
-        ),
-      ),
-    );
+  showAppMessage(context, message, isError: isError);
 }
 
-/// Text-field look shared by the admin forms: white fill, soft border, green
-/// focus ring.
+/// Text-field look shared by the admin forms; the colours come from the theme.
 InputDecoration adminFieldDecoration({
   required String label,
   required IconData icon,
   String? hint,
   bool alignLabelWithHint = false,
 }) {
-  OutlineInputBorder border(Color color, {double width = 1}) {
-    return OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: color, width: width),
-    );
-  }
-
   return InputDecoration(
     labelText: label,
     hintText: hint,
     alignLabelWithHint: alignLabelWithHint,
     prefixIcon: Icon(icon),
-    filled: true,
-    fillColor: Colors.white,
-    border: border(const Color(0xFFE0E5DE)),
-    enabledBorder: border(const Color(0xFFE0E5DE)),
-    focusedBorder: border(adminGreen, width: 2),
-    errorBorder: border(Colors.red.shade400),
-    focusedErrorBorder: border(Colors.red.shade600, width: 2),
   );
 }
 
@@ -134,4 +81,26 @@ String formatAdminDate(DateTime? value) {
   final day = local.day.toString().padLeft(2, '0');
   final month = local.month.toString().padLeft(2, '0');
   return '$day/$month/${local.year}';
+}
+
+/// The midnight header shared by the administrator's screens.
+class AdminHeader extends StatelessWidget {
+  const AdminHeader({
+    required this.child,
+    this.radius = AppRadii.hero,
+    super.key,
+  });
+
+  final Widget child;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return AuroraBackground(
+      gradient: AppGradients.admin,
+      blobs: AuroraBlob.midnight,
+      borderRadius: BorderRadius.vertical(bottom: Radius.circular(radius)),
+      child: SafeArea(bottom: false, child: child),
+    );
+  }
 }

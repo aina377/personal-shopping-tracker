@@ -1,7 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import 'budget.dart';
-
 /// Stores the one budget currently selected by a student.
 ///
 /// Historical weekly and monthly budget records may coexist. The active budget
@@ -9,12 +7,10 @@ import 'budget.dart';
 class BudgetSettings {
   const BudgetSettings({
     required this.activeBudgetId,
-    required this.activePeriod,
     required this.updatedAt,
   });
 
   final String activeBudgetId;
-  final BudgetPeriod activePeriod;
   final DateTime updatedAt;
 
   factory BudgetSettings.fromFirestore(
@@ -25,7 +21,6 @@ class BudgetSettings {
 
     return BudgetSettings(
       activeBudgetId: data['activeBudgetId']?.toString() ?? '',
-      activePeriod: BudgetPeriod.fromStorageValue(data['activePeriod']),
       updatedAt: value is Timestamp
           ? value.toDate()
           : value is DateTime
