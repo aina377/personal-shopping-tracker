@@ -46,6 +46,7 @@ class Expense {
   final int quantity;
   final String categoryId;
   final String categoryName;
+
   /// Purchase date, and the purchase time when [hasTime] is true. When the
   /// time was not recorded, this holds midnight of the purchase day and the
   /// time must not be shown (it is not "00:00").
@@ -138,6 +139,9 @@ class Expense {
 
   /// Total spent across a set of expenses, honouring quantity.
   static double totalOf(Iterable<Expense> expenses) {
-    return expenses.fold<double>(0, (total, expense) => total + expense.totalAmount);
+    return expenses.fold<double>(
+      0,
+      (total, expense) => total + expense.totalAmount,
+    );
   }
 }

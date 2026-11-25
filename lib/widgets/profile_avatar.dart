@@ -21,6 +21,7 @@ class ProfileAvatar extends StatefulWidget {
 
   final UserProfile profile;
   final double radius;
+
   /// The soft indigo of the active appearance unless given.
   final Color? backgroundColor;
   final Color? foregroundColor;

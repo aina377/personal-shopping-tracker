@@ -155,15 +155,21 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
 /// The table header of an online order receipt with a Variation column.
 bool _isVariationHeader(String line) {
   final lower = ' ${line.toLowerCase()} ';
-  return const ['variation', 'variations', 'variasi']
-      .any((word) => _containsWholeWord(lower, word));
+  return const [
+    'variation',
+    'variations',
+    'variasi',
+  ].any((word) => _containsWholeWord(lower, word));
 }
 
 /// A receipt that prints a quantity column.
 bool _isQuantityHeader(String line) {
   final lower = ' ${line.toLowerCase()} ';
-  return const ['qty', 'quantity', 'kuantiti']
-      .any((word) => _containsWholeWord(lower, word));
+  return const [
+    'qty',
+    'quantity',
+    'kuantiti',
+  ].any((word) => _containsWholeWord(lower, word));
 }
 
 final RegExp _unitPriceAndQuantity = RegExp(
@@ -200,7 +206,11 @@ final RegExp _quantityOnly = RegExp(r'\s+(\d{1,3})\s*$');
 
   final unitOnly = _unitPriceOnly.firstMatch(text);
   if (unitOnly != null) {
-    return (name: text.substring(0, unitOnly.start), unitPrice: null, quantity: null);
+    return (
+      name: text.substring(0, unitOnly.start),
+      unitPrice: null,
+      quantity: null,
+    );
   }
 
   if (hasQuantityColumn) {
@@ -243,7 +253,8 @@ bool _isNameContinuation(String text) =>
 
 /// A variation such as "Classic" or "Dark Chocolate", too short to be the
 /// product itself when a longer product line sits just above it.
-bool _isShortFragment(String text) => _wordCount(text) <= 3 && text.length <= 30;
+bool _isShortFragment(String text) =>
+    _wordCount(text) <= 3 && text.length <= 30;
 
 /// The first line of a product name that wrapped: long, or with a bracket that
 /// is still open. A lone variation word left over from the row above is not.
@@ -366,7 +377,9 @@ ScannedItem parseSingleItemFromLines(List<String> lines) {
   final price = total ?? _bestSingleItemPrice(normalised);
   final name = isSummary ? '' : _bestSingleItemName(normalised);
 
-  final candidates = isSummary ? const <ScannedItem>[] : _itemCandidates(normalised);
+  final candidates = isSummary
+      ? const <ScannedItem>[]
+      : _itemCandidates(normalised);
 
   return ScannedItem(
     itemName: name,
@@ -411,7 +424,9 @@ CheckoutScanResult parseCheckoutLines(List<String> lines) {
     if (!isNotItem && amounts.isNotEmpty && quantity != null) {
       final price = parseAmount(amounts.first.group(2)!);
       if (price != null && price > 0 && price <= _maxPlausiblePrice) {
-        final inline = _cleanCheckoutName(line.substring(0, amounts.first.start));
+        final inline = _cleanCheckoutName(
+          line.substring(0, amounts.first.start),
+        );
         var name = '';
         for (final candidate in [...candidates, inline]) {
           if (!_isPlausibleName(candidate)) continue;
@@ -461,12 +476,39 @@ final RegExp _quantityMarker = RegExp(
 
 /// Lines with these words are never a purchased item on a checkout.
 const List<String> _checkoutNotItemWords = <String>[
-  'allergy care', 'insurance', 'protection', 'warranty', 'instalment',
-  'installment', 'mth', 'month', 'months', 'bulan', 'coins', 'coin',
-  'paylater', 'spaylater', 'balance', 'top up', 'add card', 'debit card',
-  'credit card', 'voucher',
-  'vouchers', 'discount', 'subtotal', 'sub total', 'shipping', 'delivery',
-  'sst', 'tax', 'total', 'saved', 'payment', 'locker', 'lockers',
+  'allergy care',
+  'insurance',
+  'protection',
+  'warranty',
+  'instalment',
+  'installment',
+  'mth',
+  'month',
+  'months',
+  'bulan',
+  'coins',
+  'coin',
+  'paylater',
+  'spaylater',
+  'balance',
+  'top up',
+  'add card',
+  'debit card',
+  'credit card',
+  'voucher',
+  'vouchers',
+  'discount',
+  'subtotal',
+  'sub total',
+  'shipping',
+  'delivery',
+  'sst',
+  'tax',
+  'total',
+  'saved',
+  'payment',
+  'locker',
+  'lockers',
 ];
 
 /// Text above a product that is not its name: the shop, notes, links.
@@ -474,9 +516,17 @@ bool _isCheckoutHeader(String line) {
   final lower = ' ${line.toLowerCase()} ';
   if (lower.startsWith(' mall ')) return true;
   return const [
-    'official store', 'flagship store', 'learn more', 'protect yourself',
-    'message for seller', 'shipping option', 'view all', 'checkout',
-    'order summary', 'select or enter code', 'place order',
+    'official store',
+    'flagship store',
+    'learn more',
+    'protect yourself',
+    'message for seller',
+    'shipping option',
+    'view all',
+    'checkout',
+    'order summary',
+    'select or enter code',
+    'place order',
   ].any((word) => _containsWholeWord(lower, word));
 }
 
@@ -492,11 +542,35 @@ String _cleanCheckoutName(String raw) {
 }
 
 const List<String> _addressWords = <String>[
-  'jalan', 'jln', 'taman', 'tmn', 'lorong', 'lrg', 'kampung', 'kpg',
-  'persiaran', 'bandar', 'malaysia', 'melaka', 'malacca', 'selangor',
-  'johor', 'perak', 'kedah', 'pahang', 'penang', 'pulau pinang', 'sabah',
-  'sarawak', 'kelantan', 'terengganu', 'perlis', 'negeri sembilan',
-  'kuala lumpur', 'putrajaya', 'labuan',
+  'jalan',
+  'jln',
+  'taman',
+  'tmn',
+  'lorong',
+  'lrg',
+  'kampung',
+  'kpg',
+  'persiaran',
+  'bandar',
+  'malaysia',
+  'melaka',
+  'malacca',
+  'selangor',
+  'johor',
+  'perak',
+  'kedah',
+  'pahang',
+  'penang',
+  'pulau pinang',
+  'sabah',
+  'sarawak',
+  'kelantan',
+  'terengganu',
+  'perlis',
+  'negeri sembilan',
+  'kuala lumpur',
+  'putrajaya',
+  'labuan',
 ];
 
 final RegExp _postcode = RegExp(r'(?<!\d)\d{5}(?!\d)');
@@ -513,18 +587,50 @@ bool _isAddressLine(String line) {
 
 /// Words that mark a checkout or order screen rather than a product line.
 const List<String> _summaryNoiseWords = <String>[
-  'order summary', 'select', 'collection point', 'congrats', 'saving',
-  'activate', 'expires', 'free shipping', 'included', 'original price',
-  'product', 'payment method', 'shipping', 'tiktok shop', 'items', 'pay',
-  'applicable', 'subtotal', 'sub total', 'fee', 'voucher', 'vouchers',
-  'discount', 'deliver', 'delivery',
+  'order summary',
+  'select',
+  'collection point',
+  'congrats',
+  'saving',
+  'activate',
+  'expires',
+  'free shipping',
+  'included',
+  'original price',
+  'product',
+  'payment method',
+  'shipping',
+  'tiktok shop',
+  'items',
+  'pay',
+  'applicable',
+  'subtotal',
+  'sub total',
+  'fee',
+  'voucher',
+  'vouchers',
+  'discount',
+  'deliver',
+  'delivery',
 ];
 
 /// Phrases that must never be read as the final price.
 const List<String> _notFinalPriceWords = <String>[
-  'original price', 'subtotal', 'sub total', 'product discount', 'voucher',
-  'vouchers', 'discount', 'diskaun', 'shipping', 'delivery', 'fee',
-  'payment method', 'saving', 'saved', 'save',
+  'original price',
+  'subtotal',
+  'sub total',
+  'product discount',
+  'voucher',
+  'vouchers',
+  'discount',
+  'diskaun',
+  'shipping',
+  'delivery',
+  'fee',
+  'payment method',
+  'saving',
+  'saved',
+  'save',
 ];
 
 final RegExp _negativeAmount = RegExp(
@@ -601,7 +707,10 @@ bool _isCheckoutSummary(List<String> lines) {
     var matches = _anyAmount.allMatches(line).toList();
     if (matches.isEmpty && index + 1 < lines.length) {
       final next = lines[index + 1];
-      if (!_negativeAmount.hasMatch(next) && !_letter.hasMatch(next.replaceAll(RegExp(r'rm|myr', caseSensitive: false), ''))) {
+      if (!_negativeAmount.hasMatch(next) &&
+          !_letter.hasMatch(
+            next.replaceAll(RegExp(r'rm|myr', caseSensitive: false), ''),
+          )) {
         matches = _anyAmount.allMatches(next).toList();
       }
     }
@@ -661,22 +770,56 @@ class ReceiptPurchaseDate {
 /// Labels that mean "when the purchase was made or paid". A date with one of
 /// these labels wins over any other date on the receipt.
 const List<String> _purchaseDateLabels = <String>[
-  'order paid date', 'paid date', 'date paid', 'paid on', 'paid at',
-  'payment date', 'payment time', 'paid time', 'purchase date',
-  'purchase time', 'order date', 'order time', 'order placed',
-  'transaction date', 'transaction time', 'txn date', 'trans date',
-  'tarikh pembelian', 'tarikh transaksi', 'tarikh bayaran', 'paid',
+  'order paid date',
+  'paid date',
+  'date paid',
+  'paid on',
+  'paid at',
+  'payment date',
+  'payment time',
+  'paid time',
+  'purchase date',
+  'purchase time',
+  'order date',
+  'order time',
+  'order placed',
+  'transaction date',
+  'transaction time',
+  'txn date',
+  'trans date',
+  'tarikh pembelian',
+  'tarikh transaksi',
+  'tarikh bayaran',
+  'paid',
 ];
 
 /// Labels for dates that are not the purchase: printing the receipt or
 /// invoice, shipping, delivery, completion and expiry. Used only when no
 /// purchase-labelled date exists, and only after an unlabelled date.
 const List<String> _otherDateLabels = <String>[
-  'receipt date', 'invoice date', 'print date', 'printed', 'issue date',
-  'issued', 'ship time', 'ship date', 'shipping time', 'shipping date',
-  'shipped', 'completed time', 'complete time', 'completion',
-  'completed', 'delivery', 'delivered', 'expiry', 'expiry date',
-  'expires', 'exp date', 'valid until', 'due date',
+  'receipt date',
+  'invoice date',
+  'print date',
+  'printed',
+  'issue date',
+  'issued',
+  'ship time',
+  'ship date',
+  'shipping time',
+  'shipping date',
+  'shipped',
+  'completed time',
+  'complete time',
+  'completion',
+  'completed',
+  'delivery',
+  'delivered',
+  'expiry',
+  'expiry date',
+  'expires',
+  'exp date',
+  'valid until',
+  'due date',
 ];
 
 /// Reads the purchase date out of [lines]. Supports `dd/mm/yyyy`,
@@ -752,7 +895,9 @@ ReceiptPurchaseDate? _dateOnLine(String line) {
       day: int.parse(isoMatch.group(3)!),
       time: time,
     );
-    if (date != null) return ReceiptPurchaseDate(date: date, hasTime: time != null);
+    if (date != null) {
+      return ReceiptPurchaseDate(date: date, hasTime: time != null);
+    }
   }
 
   final localMatch = _dayFirstDate.firstMatch(line);
@@ -763,7 +908,9 @@ ReceiptPurchaseDate? _dateOnLine(String line) {
       day: int.parse(localMatch.group(1)!),
       time: time,
     );
-    if (date != null) return ReceiptPurchaseDate(date: date, hasTime: time != null);
+    if (date != null) {
+      return ReceiptPurchaseDate(date: date, hasTime: time != null);
+    }
   }
 
   return null;

@@ -85,11 +85,7 @@ class ShoppingListItem {
     };
   }
 
-  ShoppingListItem copyWith({
-    String? itemName,
-    double? price,
-    int? quantity,
-  }) {
+  ShoppingListItem copyWith({String? itemName, double? price, int? quantity}) {
     return ShoppingListItem(
       itemId: itemId,
       itemName: itemName ?? this.itemName,

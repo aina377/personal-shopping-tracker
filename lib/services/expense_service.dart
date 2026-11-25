@@ -24,14 +24,13 @@ class ExpenseService {
       _firestore.collection('expenses');
 
   Stream<List<Expense>> watchStudentExpenses(String studentId) {
-    return _expenses
-        .where('studentId', isEqualTo: studentId)
-        .snapshots()
-        .map((snapshot) {
-          final expenses = snapshot.docs.map(Expense.fromFirestore).toList()
-            ..sort(Expense.compareNewestFirst);
-          return expenses;
-        });
+    return _expenses.where('studentId', isEqualTo: studentId).snapshots().map((
+      snapshot,
+    ) {
+      final expenses = snapshot.docs.map(Expense.fromFirestore).toList()
+        ..sort(Expense.compareNewestFirst);
+      return expenses;
+    });
   }
 
   /// One-shot read used by the budget alert check after an expense changes.
@@ -129,20 +128,22 @@ class ExpenseService {
     bool? hasTime,
     required String? receiptId,
   }) {
-    return _expenses.doc(existingExpense.id).update(
-      _expenseData(
-        studentId: existingExpense.studentId,
-        category: category,
-        itemName: itemName,
-        price: price,
-        quantity: quantity,
-        note: note,
-        source: existingExpense.source,
-        dateTime: dateTime ?? existingExpense.dateTime,
-        hasTime: hasTime ?? existingExpense.hasTime,
-        receiptId: receiptId,
-      ),
-    );
+    return _expenses
+        .doc(existingExpense.id)
+        .update(
+          _expenseData(
+            studentId: existingExpense.studentId,
+            category: category,
+            itemName: itemName,
+            price: price,
+            quantity: quantity,
+            note: note,
+            source: existingExpense.source,
+            dateTime: dateTime ?? existingExpense.dateTime,
+            hasTime: hasTime ?? existingExpense.hasTime,
+            receiptId: receiptId,
+          ),
+        );
   }
 
   /// Deletes an expense. When it was the last expense scanned from its

@@ -93,8 +93,21 @@ class CategoryCatalogue {
 
   /// Words that say nothing about the kind of purchase.
   static const Set<String> _stopWords = <String>{
-    'and', 'the', 'for', 'dan', 'untuk', 'other', 'others', 'lain', 'misc',
-    'miscellaneous', 'general', 'item', 'items', 'new', 'all',
+    'and',
+    'the',
+    'for',
+    'dan',
+    'untuk',
+    'other',
+    'others',
+    'lain',
+    'misc',
+    'miscellaneous',
+    'general',
+    'item',
+    'items',
+    'new',
+    'all',
   };
 
   /// The words of a category name that identify it, plus the whole name when it

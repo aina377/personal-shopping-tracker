@@ -20,15 +20,14 @@ class NotificationService {
         .where('studentId', isEqualTo: studentId)
         .snapshots()
         .map((snapshot) {
-          final notifications = snapshot.docs
-              .map(AppNotification.fromFirestore)
-              .toList()
-            ..sort((first, second) {
-              final firstDate = first.createdAt;
-              final secondDate = second.createdAt;
-              if (firstDate == null || secondDate == null) return 0;
-              return secondDate.compareTo(firstDate);
-            });
+          final notifications =
+              snapshot.docs.map(AppNotification.fromFirestore).toList()
+                ..sort((first, second) {
+                  final firstDate = first.createdAt;
+                  final secondDate = second.createdAt;
+                  if (firstDate == null || secondDate == null) return 0;
+                  return secondDate.compareTo(firstDate);
+                });
           return notifications;
         });
   }

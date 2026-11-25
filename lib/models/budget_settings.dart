@@ -5,10 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// Historical weekly and monthly budget records may coexist. The active budget
 /// ID removes the former "most recently updated" selection rule.
 class BudgetSettings {
-  const BudgetSettings({
-    required this.activeBudgetId,
-    required this.updatedAt,
-  });
+  const BudgetSettings({required this.activeBudgetId, required this.updatedAt});
 
   final String activeBudgetId;
   final DateTime updatedAt;

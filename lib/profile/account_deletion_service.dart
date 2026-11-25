@@ -40,13 +40,13 @@ class AccountDeletionService {
     ShoppingListService? shoppingListService,
     NotificationService? notificationService,
     ProfileService? profileService,
-  })  : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
-        _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
-        _expenseService = expenseService ?? ExpenseService(),
-        _budgetService = budgetService ?? BudgetService(),
-        _shoppingListService = shoppingListService ?? ShoppingListService(),
-        _notificationService = notificationService ?? NotificationService(),
-        _profileService = profileService ?? ProfileService();
+  }) : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
+       _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
+       _expenseService = expenseService ?? ExpenseService(),
+       _budgetService = budgetService ?? BudgetService(),
+       _shoppingListService = shoppingListService ?? ShoppingListService(),
+       _notificationService = notificationService ?? NotificationService(),
+       _profileService = profileService ?? ProfileService();
 
   final FirebaseAuth _firebaseAuth;
   final GoogleSignIn _googleSignIn;

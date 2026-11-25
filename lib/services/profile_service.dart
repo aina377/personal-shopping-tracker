@@ -21,9 +21,8 @@ class ProfileService {
   DocumentReference<Map<String, dynamic>> _profileReference(String uid) =>
       _firestore.collection('users').doc(uid);
 
-  DocumentReference<Map<String, dynamic>> _usernameReference(
-    String username,
-  ) => _firestore.collection('usernames').doc(username);
+  DocumentReference<Map<String, dynamic>> _usernameReference(String username) =>
+      _firestore.collection('usernames').doc(username);
 
   /// Creates the student profile on first sign-in.
   ///
@@ -72,9 +71,8 @@ class ProfileService {
   /// True when nobody holds [username]. Readable before signing in, so the
   /// register screen can check it first.
   Future<bool> isUsernameAvailable(String username) async {
-    final snapshot = await _usernameReference(
-      normalizeUsername(username),
-    ).get();
+    final snapshot = await _usernameReference(normalizeUsername(username))
+        .get();
     return !snapshot.exists;
   }
 
@@ -82,9 +80,8 @@ class ProfileService {
   /// username. This is what lets a student log in or reset a password by
   /// username, since Firebase Authentication only knows email addresses.
   Future<String?> emailForUsername(String username) async {
-    final snapshot = await _usernameReference(
-      normalizeUsername(username),
-    ).get();
+    final snapshot = await _usernameReference(normalizeUsername(username))
+        .get();
     final email = snapshot.data()?['email']?.toString();
     return snapshot.exists && email != null && email.isNotEmpty ? email : null;
   }

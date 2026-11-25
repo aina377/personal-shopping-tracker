@@ -233,15 +233,7 @@ class ReportExportService {
           ),
           heading('Expenses'),
           table(
-            const [
-              'Date',
-              'Time',
-              'Item',
-              'Category',
-              'Price',
-              'Qty',
-              'Total',
-            ],
+            const ['Date', 'Time', 'Item', 'Category', 'Price', 'Qty', 'Total'],
             [
               for (final expense in report.expenses)
                 [
@@ -375,8 +367,7 @@ class ReportExportService {
     return Uint8List.fromList(bytes);
   }
 
-  static double _round2(double value) =>
-      double.parse(value.toStringAsFixed(2));
+  static double _round2(double value) => double.parse(value.toStringAsFixed(2));
 
   static String _ringgit(double amount) => 'RM ${amount.toStringAsFixed(2)}';
 }

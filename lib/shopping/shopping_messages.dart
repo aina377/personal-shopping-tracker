@@ -17,7 +17,8 @@ abstract final class ShoppingMessages {
   static const String quantityRequired = 'Enter a quantity of at least 1';
 
   /// UCD021 failure.
-  static const String itemNotAdded = 'Connection error. Item could not be added.';
+  static const String itemNotAdded =
+      'Connection error. Item could not be added.';
 
   /// UCD022 failure.
   static const String itemNotUpdated =

@@ -41,7 +41,8 @@ class NoopPushNotificationService implements PushNotificationService {
 class PushNotifications {
   const PushNotifications._();
 
-  static PushNotificationService _instance = const NoopPushNotificationService();
+  static PushNotificationService _instance =
+      const NoopPushNotificationService();
 
   static PushNotificationService get instance => _instance;
 

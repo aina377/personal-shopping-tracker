@@ -102,19 +102,79 @@ class Category {
   /// Catalogue seeded into Firestore the first time an administrator opens the
   /// category screen. The names match the dropdown the application shipped with.
   static const List<CategorySeed> defaults = <CategorySeed>[
-    CategorySeed('food-beverages', 'Food & Beverages', 'Meals, drinks and cafe spending', 'restaurant'),
-    CategorySeed('transportation', 'Transportation', 'Bus, e-hailing, fuel and parking', 'directions_bus'),
-    CategorySeed('education', 'Education', 'Books, printing and academic materials', 'school'),
-    CategorySeed('telecommunications', 'Telecommunications', 'Prepaid reloads, postpaid and internet', 'sim_card'),
-    CategorySeed('groceries', 'Groceries', 'Daily household and kitchen supplies', 'local_grocery_store'),
-    CategorySeed('personal-care', 'Personal Care', 'Skincare, toiletries and grooming', 'spa'),
-    CategorySeed('clothing', 'Clothing', 'Clothes, shoes and accessories', 'checkroom'),
-    CategorySeed('online-shopping', 'Online Shopping', 'Purchases from online marketplaces', 'shopping_cart'),
-    CategorySeed('entertainment', 'Entertainment', 'Movies, games and subscriptions', 'movie'),
-    CategorySeed('health', 'Health', 'Clinic visits, medicine and supplements', 'local_hospital'),
-    CategorySeed('sports-hobbies', 'Sports & Hobbies', 'Gym, sports gear and hobby spending', 'sports_soccer'),
+    CategorySeed(
+      'food-beverages',
+      'Food & Beverages',
+      'Meals, drinks and cafe spending',
+      'restaurant',
+    ),
+    CategorySeed(
+      'transportation',
+      'Transportation',
+      'Bus, e-hailing, fuel and parking',
+      'directions_bus',
+    ),
+    CategorySeed(
+      'education',
+      'Education',
+      'Books, printing and academic materials',
+      'school',
+    ),
+    CategorySeed(
+      'telecommunications',
+      'Telecommunications',
+      'Prepaid reloads, postpaid and internet',
+      'sim_card',
+    ),
+    CategorySeed(
+      'groceries',
+      'Groceries',
+      'Daily household and kitchen supplies',
+      'local_grocery_store',
+    ),
+    CategorySeed(
+      'personal-care',
+      'Personal Care',
+      'Skincare, toiletries and grooming',
+      'spa',
+    ),
+    CategorySeed(
+      'clothing',
+      'Clothing',
+      'Clothes, shoes and accessories',
+      'checkroom',
+    ),
+    CategorySeed(
+      'online-shopping',
+      'Online Shopping',
+      'Purchases from online marketplaces',
+      'shopping_cart',
+    ),
+    CategorySeed(
+      'entertainment',
+      'Entertainment',
+      'Movies, games and subscriptions',
+      'movie',
+    ),
+    CategorySeed(
+      'health',
+      'Health',
+      'Clinic visits, medicine and supplements',
+      'local_hospital',
+    ),
+    CategorySeed(
+      'sports-hobbies',
+      'Sports & Hobbies',
+      'Gym, sports gear and hobby spending',
+      'sports_soccer',
+    ),
     CategorySeed('travel', 'Travel', 'Trips home and holiday travel', 'flight'),
-    CategorySeed('accommodation', 'Accommodation', 'Rent, hostel fees and utilities', 'home_work'),
+    CategorySeed(
+      'accommodation',
+      'Accommodation',
+      'Rent, hostel fees and utilities',
+      'home_work',
+    ),
   ];
 
   /// The seeded catalogue as [Category] objects. Used until the administrator

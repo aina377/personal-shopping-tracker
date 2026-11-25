@@ -71,7 +71,11 @@ class SpendingReport {
         (value) => value + expense.totalAmount,
         ifAbsent: () => expense.totalAmount,
       );
-      counts.update(expense.categoryName, (value) => value + 1, ifAbsent: () => 1);
+      counts.update(
+        expense.categoryName,
+        (value) => value + 1,
+        ifAbsent: () => 1,
+      );
     }
     final categoryTotals =
         totals.entries
@@ -136,7 +140,11 @@ class SpendingReport {
     BudgetRange range,
     List<Expense> expenses,
   ) {
-    final start = DateTime(range.start.year, range.start.month, range.start.day);
+    final start = DateTime(
+      range.start.year,
+      range.start.month,
+      range.start.day,
+    );
     final end = DateTime(range.end.year, range.end.month, range.end.day);
 
     final buckets = <SpendingBucket>[];

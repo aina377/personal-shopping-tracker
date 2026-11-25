@@ -42,15 +42,19 @@ void main() {
     'THANK YOU',
   ]);
 
-  check('receipt keeps only the three purchased lines',
-      receipt.items.length == 3);
+  check(
+    'receipt keeps only the three purchased lines',
+    receipt.items.length == 3,
+  );
   check('first item name', receipt.items.first.itemName == 'NASI GORENG AYAM');
   check('first item price', receipt.items.first.price == 8.50);
   check('quantity prefix stripped', receipt.items[1].itemName == 'MILO AIS');
   check('tax code after the amount ignored', receipt.items[2].price == 1.60);
   check('date detected', receipt.purchaseDate == DateTime(2024, 3, 12, 13, 45));
-  check('food category suggested',
-      receipt.items.first.suggestedCategoryId == 'food-beverages');
+  check(
+    'food category suggested',
+    receipt.items.first.suggestedCategoryId == 'food-beverages',
+  );
 
   // --- Amount only on its own line -----------------------------------------
   final splitColumns = parseReceiptLines(<String>[
@@ -59,18 +63,27 @@ void main() {
     'TOTAL',
     '4.90',
   ]);
-  check('name and amount on separate lines are paired',
-      splitColumns.items.length == 1);
-  check('paired item name', splitColumns.items.first.itemName == 'BUKU LATIHAN A4');
+  check(
+    'name and amount on separate lines are paired',
+    splitColumns.items.length == 1,
+  );
+  check(
+    'paired item name',
+    splitColumns.items.first.itemName == 'BUKU LATIHAN A4',
+  );
   check('paired item price', splitColumns.items.first.price == 4.90);
-  check('education category suggested',
-      splitColumns.items.first.suggestedCategoryId == 'education');
+  check(
+    'education category suggested',
+    splitColumns.items.first.suggestedCategoryId == 'education',
+  );
 
   // --- No date on the receipt ----------------------------------------------
   final undated = parseReceiptLines(<String>['SHAMPOO 12.90']);
   check('missing date returns null', undated.purchaseDate == null);
-  check('personal care category suggested',
-      undated.items.single.suggestedCategoryId == 'personal-care');
+  check(
+    'personal care category suggested',
+    undated.items.single.suggestedCategoryId == 'personal-care',
+  );
 
   // --- Amount formats -------------------------------------------------------
   check('plain amount', parseAmount('8.50') == 8.50);
@@ -79,22 +92,37 @@ void main() {
   check('currency prefix', parseAmount('RM 12.90') == 12.90);
 
   // --- Date formats ---------------------------------------------------------
-  check('dd/mm/yyyy',
-      findPurchaseDate(<String>['05/01/2024']) == DateTime(2024, 1, 5));
-  check('dd-mm-yyyy',
-      findPurchaseDate(<String>['05-01-2024']) == DateTime(2024, 1, 5));
-  check('yyyy-mm-dd',
-      findPurchaseDate(<String>['2024-01-05']) == DateTime(2024, 1, 5));
-  check('invalid date rejected',
-      findPurchaseDate(<String>['45/45/2024']) == null);
+  check(
+    'dd/mm/yyyy',
+    findPurchaseDate(<String>['05/01/2024']) == DateTime(2024, 1, 5),
+  );
+  check(
+    'dd-mm-yyyy',
+    findPurchaseDate(<String>['05-01-2024']) == DateTime(2024, 1, 5),
+  );
+  check(
+    'yyyy-mm-dd',
+    findPurchaseDate(<String>['2024-01-05']) == DateTime(2024, 1, 5),
+  );
+  check(
+    'invalid date rejected',
+    findPurchaseDate(<String>['45/45/2024']) == null,
+  );
 
   // --- Keyword matching -----------------------------------------------------
-  check('longest keyword wins over ubat',
-      matchCategoryId('UBAT GIGI COLGATE') == 'personal-care');
+  check(
+    'longest keyword wins over ubat',
+    matchCategoryId('UBAT GIGI COLGATE') == 'personal-care',
+  );
   check('ubat alone is health', matchCategoryId('UBAT BATUK') == 'health');
-  check('short keyword is a whole word',
-      matchCategoryId('BASIKAL BARU') == 'sports-hobbies');
-  check('bas is transport', matchCategoryId('TIKET BAS KL') == 'transportation');
+  check(
+    'short keyword is a whole word',
+    matchCategoryId('BASIKAL BARU') == 'sports-hobbies',
+  );
+  check(
+    'bas is transport',
+    matchCategoryId('TIKET BAS KL') == 'transportation',
+  );
   check('no match returns null', matchCategoryId('XYZ123') == null);
 
   // --- Single item (UCD021) -------------------------------------------------

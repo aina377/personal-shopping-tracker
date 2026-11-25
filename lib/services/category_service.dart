@@ -31,12 +31,11 @@ class CategoryService {
 
   Future<List<Category>> fetchCategories() async {
     final snapshot = await _categories.get();
-    return snapshot.docs.map(Category.fromFirestore).toList()
-      ..sort(
-        (first, second) => first.categoryName.toLowerCase().compareTo(
-          second.categoryName.toLowerCase(),
-        ),
-      );
+    return snapshot.docs.map(Category.fromFirestore).toList()..sort(
+      (first, second) => first.categoryName.toLowerCase().compareTo(
+        second.categoryName.toLowerCase(),
+      ),
+    );
   }
 
   /// UCD011. Throws [DuplicateCategoryException] when the name already exists,

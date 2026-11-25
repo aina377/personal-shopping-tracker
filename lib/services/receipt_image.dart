@@ -54,7 +54,9 @@ class ReceiptImage {
           : upright;
 
       for (final quality in _qualities) {
-        final bytes = Uint8List.fromList(img.encodeJpg(scaled, quality: quality));
+        final bytes = Uint8List.fromList(
+          img.encodeJpg(scaled, quality: quality),
+        );
         if (bytes.length <= maxBytes) return bytes;
       }
     }

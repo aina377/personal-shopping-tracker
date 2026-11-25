@@ -26,7 +26,9 @@ String formatClockTime(DateTime date) => formatClock12(date.hour, date.minute);
 
 /// The expense time, or [timeNotRecordedLabel] when no time was recorded.
 String formatExpenseTime(Expense expense) {
-  return expense.hasTime ? formatClockTime(expense.dateTime) : timeNotRecordedLabel;
+  return expense.hasTime
+      ? formatClockTime(expense.dateTime)
+      : timeNotRecordedLabel;
 }
 
 /// "18/11/2026 at 8:36 PM", or "18/11/2026 - Time not recorded".

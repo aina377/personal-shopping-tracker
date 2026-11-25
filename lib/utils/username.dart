@@ -9,8 +9,7 @@ const int kUsernameMinLength = 3;
 const int kUsernameMaxLength = 20;
 
 const String kUsernameRequiredMessage = 'Enter a username.';
-const String kUsernameLengthMessage =
-    'Username must be 3 to 20 characters.';
+const String kUsernameLengthMessage = 'Username must be 3 to 20 characters.';
 const String kUsernameCharactersMessage =
     'Use only letters, numbers, dots and underscores.';
 const String kUsernameTakenMessage = 'This username is already taken.';

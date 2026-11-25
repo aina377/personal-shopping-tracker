@@ -23,9 +23,7 @@ class ShoppingListService {
   /// student added them.
   Stream<List<ShoppingListItem>> watchItems(String studentId) {
     return _itemsReference(studentId).snapshots().map((snapshot) {
-      final items = snapshot.docs
-          .map(ShoppingListItem.fromFirestore)
-          .toList()
+      final items = snapshot.docs.map(ShoppingListItem.fromFirestore).toList()
         ..sort((first, second) {
           final firstDate = first.createdAt;
           final secondDate = second.createdAt;
@@ -38,9 +36,7 @@ class ShoppingListService {
 
   Future<List<ShoppingListItem>> fetchItems(String studentId) async {
     final snapshot = await _itemsReference(studentId).get();
-    return snapshot.docs
-        .map(ShoppingListItem.fromFirestore)
-        .toList();
+    return snapshot.docs.map(ShoppingListItem.fromFirestore).toList();
   }
 
   /// UCD021.
@@ -84,10 +80,7 @@ class ShoppingListService {
   }
 
   /// UCD023.
-  Future<void> deleteItem({
-    required String studentId,
-    required String itemId,
-  }) {
+  Future<void> deleteItem({required String studentId, required String itemId}) {
     return _itemsReference(studentId).doc(itemId).delete();
   }
 
