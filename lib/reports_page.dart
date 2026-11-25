@@ -909,7 +909,7 @@ class _TrendChart extends StatelessWidget {
         ? AppColors.pink
         : const Color(0xFFDB2777);
 
-    return SizedBox(
+    final chart = SizedBox(
       height: 210,
       child: BarChart(
         BarChartData(
@@ -1052,6 +1052,23 @@ class _TrendChart extends StatelessWidget {
         duration: const Duration(milliseconds: 600),
         curve: Curves.easeOutCubic,
       ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Says what the numbers on the left axis measure.
+        Text(
+          'Amount spent (RM)',
+          style: TextStyle(
+            color: AppColors.inkSoft,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 14),
+        chart,
+      ],
     );
   }
 
