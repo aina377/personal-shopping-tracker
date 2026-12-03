@@ -26,10 +26,7 @@ class DefaultFirebaseOptions {
       case TargetPlatform.android:
         return android;
       case TargetPlatform.iOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for ios - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return ios;
       case TargetPlatform.macOS:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for macos - '
@@ -58,5 +55,15 @@ class DefaultFirebaseOptions {
     messagingSenderId: '735755676769',
     projectId: 'personal-shopping-tracke-9b3a0',
     storageBucket: 'personal-shopping-tracke-9b3a0.firebasestorage.app',
+  );
+
+  static const FirebaseOptions ios = FirebaseOptions(
+    apiKey: 'AIzaSyBM5ihGWc-uiuEdp89cS8vHx762T_73Af4',
+    appId: '1:735755676769:ios:1fb4fdaf735370ff40ce20',
+    messagingSenderId: '735755676769',
+    projectId: 'personal-shopping-tracke-9b3a0',
+    storageBucket: 'personal-shopping-tracke-9b3a0.firebasestorage.app',
+    iosClientId: '735755676769-tr3227rahvr76i3tqar9umqeb4freqeu.apps.googleusercontent.com',
+    iosBundleId: 'my.fyp.personalshoppingtracker',
   );
 }

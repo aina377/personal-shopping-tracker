@@ -24,8 +24,27 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.735755676769-tr3227rahvr76i3tqar9umqeb4freqeu</string>
+			</array>
+		</dict>
+	</array>
+	<key>GIDClientID</key>
+	<string>735755676769-tr3227rahvr76i3tqar9umqeb4freqeu.apps.googleusercontent.com</string>
+	<key>GIDServerClientID</key>
+	<string>735755676769-85mv8j1v0kh4olse3ag0qjpenq692gmq.apps.googleusercontent.com</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera is used to scan receipts and to take photos for your expenses, shopping items and profile.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Your photo library is used to choose receipt, expense, shopping item and profile photos.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
