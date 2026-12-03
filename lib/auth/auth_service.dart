@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../notifications/fcm_service.dart';
 import '../services/profile_service.dart';
 import '../utils/username.dart';
 
@@ -244,6 +245,12 @@ class AuthService {
   }
 
   Future<void> signOut() async {
+    // While still signed in, so this phone stops receiving the student's push
+    // alerts. Best effort: it never blocks signing out.
+    await FcmService.instance.unregisterDevice(
+      uid: _firebaseAuth.currentUser?.uid,
+    );
+
     await _firebaseAuth.signOut();
 
     try {

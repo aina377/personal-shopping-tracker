@@ -154,8 +154,6 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                             ),
                           ),
                         ],
-                        const SizedBox(height: 26),
-                        reveal(3, const _PrivacyNote()),
                         const SizedBox(height: 24),
                         const _Footer(),
                       ],
@@ -810,54 +808,6 @@ class _RecentList extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _PrivacyNote extends StatelessWidget {
-  const _PrivacyNote();
-
-  @override
-  Widget build(BuildContext context) {
-    return SoftCard(
-      padding: const EdgeInsets.all(18),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const GradientIconTile(
-            icon: Icons.lock_rounded,
-            colors: AppColors.indigo,
-            size: 44,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Privacy by design',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: adminInk,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Student spending, budgets, shopping lists and alerts stay '
-                  'private. The administrator account cannot open them.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.45,
-                    color: AppColors.inkSoft,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -12,7 +12,8 @@
         "lib/firebase_options.dart": {
           "projectId": "personal-shopping-tracke-9b3a0",
           "configurations": {
-            "android": "1:735755676769:android:fbd69cc29fd9922140ce20"
+            "android": "1:735755676769:android:fbd69cc29fd9922140ce20",
+            "ios": "1:735755676769:ios:1fb4fdaf735370ff40ce20"
           }
         }
       }
@@ -21,5 +22,12 @@
   "firestore": {
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
-  }
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "*.test.js"]
+    }
+  ]
 }

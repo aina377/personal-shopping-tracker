@@ -177,10 +177,12 @@ class ProfileService {
     final profile = await _profileReference(uid).get();
     final username = profile.data()?['username']?.toString() ?? '';
     final settings = await _profileReference(uid).collection('settings').get();
+    // The push tokens of this student's phones.
+    final devices = await _profileReference(uid).collection('devices').get();
     final batch = _firestore.batch();
     // The username is freed so someone else can take it.
     if (username.isNotEmpty) batch.delete(_usernameReference(username));
-    for (final document in settings.docs) {
+    for (final document in [...settings.docs, ...devices.docs]) {
       batch.delete(document.reference);
     }
     batch.delete(_profileReference(uid));

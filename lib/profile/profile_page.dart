@@ -318,19 +318,9 @@ class _ProfilePageState extends State<ProfilePage> {
                   onTap: _signOut,
                 ),
               ),
-              const SizedBox(height: 26),
-              if (profile.isAdmin)
-                reveal(
-                  4,
-                  const InfoBanner(
-                    icon: Icons.admin_panel_settings_rounded,
-                    message:
-                        'Administrator accounts are managed in the '
-                        'Firebase Console and cannot be deleted from the '
-                        'application.',
-                  ),
-                )
-              else ...[
+              // Administrator accounts cannot be deleted from the app.
+              if (!profile.isAdmin) ...[
+                const SizedBox(height: 26),
                 reveal(4, const GroupLabel('Danger zone', danger: true)),
                 const SizedBox(height: 10),
                 reveal(4, _DeleteAccountCard(onDelete: _deleteAccount)),

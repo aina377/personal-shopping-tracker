@@ -49,6 +49,17 @@ service cloud.firestore {
       match /settings/{settingId} {
         allow read, write: if isOwner(uid);
       }
+
+      // The push tokens of the phones this student is signed in on. The
+      // `sendBudgetAlertPush` Cloud Function reads them with the Admin SDK
+      // (which bypasses these rules) to deliver a budget alert as a push.
+      match /devices/{token} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+                              && request.resource.data.keys()
+                                   .hasOnly(['token', 'platform', 'updatedAt'])
+                              && request.resource.data.token == token;
+      }
     }
 
     // ---- Usernames ------------------------------------------------------

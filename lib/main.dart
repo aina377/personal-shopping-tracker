@@ -15,7 +15,9 @@ import 'models/budget.dart';
 import 'models/budget_settings.dart';
 import 'models/expense.dart';
 import 'models/user_profile.dart';
+import 'notifications/fcm_service.dart';
 import 'notifications/notification_bootstrap.dart';
+import 'notifications/notification_tap_router.dart';
 import 'services/budget_service.dart';
 import 'services/budget_summary.dart';
 import 'services/expense_service.dart';
@@ -30,6 +32,10 @@ Future<void> main() async {
   // Registers the device notification implementation. Phase 1 ships a no-op,
   // so this is safe before the notification feature exists.
   await configureNotifications();
+
+  // Push notifications from Firebase Cloud Messaging (a tap, or a push that
+  // arrives while the app is open). Never throws.
+  unawaited(FcmService.instance.listen());
 
   // The light or dark appearance the student chose on this phone.
   await AppAppearance.instance.load();
@@ -109,6 +115,27 @@ class _DashboardPageState extends State<DashboardPage> {
     _unreadAlertsStream = _notificationService.watchUnreadCount(
       widget.user.uid,
     );
+
+    // Tell the Cloud Function which phone to send this student's alerts to.
+    unawaited(FcmService.instance.registerDevice(widget.user.uid));
+
+    // Tapping a budget alert in the notification tray opens the Notifications
+    // page. The tap may already be waiting if it is what launched the app.
+    NotificationTapRouter.instance.addListener(_openNotificationsFromTap);
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _openNotificationsFromTap(),
+    );
+  }
+
+  @override
+  void dispose() {
+    NotificationTapRouter.instance.removeListener(_openNotificationsFromTap);
+    super.dispose();
+  }
+
+  void _openNotificationsFromTap() {
+    if (!mounted) return;
+    if (NotificationTapRouter.instance.consume()) _openNotifications();
   }
 
   Future<void> _openAddExpense() async {
