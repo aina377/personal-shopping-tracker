@@ -10,8 +10,7 @@ A cross-platform mobile app (Flutter + Firebase) that helps university students 
 - Record expenses by category (13 default categories) and review them in a list with details.
 - Scan a receipt or checkout screen with on-device OCR (Google ML Kit). The app reads the items, prices, total paid and purchase date and suggests a category for each item.
 - Keep a shopping list, scan the checkout screen and review the items before they are saved as expenses.
-- Set budgets and get budget alerts as notifications on the phone.
-- A Cloud Function that sends each alert as a Firebase Cloud Messaging push is included in `functions/`. Deploying it needs the Firebase Blaze plan, so it is not deployed in the demo project.
+- Set budgets and get budget alerts as local notifications on the phone.
 - See spending charts and reports, and export them as PDF or Excel.
 - Light and dark themes with a shared design system.
 
@@ -26,8 +25,8 @@ A cross-platform mobile app (Flutter + Firebase) that helps university students 
 | Area | Tools |
 | --- | --- |
 | App | Flutter, Dart |
-| Backend | Firebase Authentication, Cloud Firestore, Firebase Cloud Messaging |
-| Serverless | Cloud Functions (Node.js 22) |
+| Backend | Firebase Authentication, Cloud Firestore |
+| Notifications | flutter_local_notifications |
 | OCR | Google ML Kit text recognition |
 | Charts and export | fl_chart, pdf, excel |
 | Testing | flutter_test, Node test runner, Firestore rules tests |
@@ -36,7 +35,7 @@ A cross-platform mobile app (Flutter + Firebase) that helps university students 
 
 ```
 lib/            App source: auth, dashboard, shopping, ocr, services, admin, theme
-functions/      Cloud Function that sends budget alert pushes
+functions/      Optional Cloud Function for push alerts (not deployed)
 firestore.rules Security rules for every collection
 test/           Unit and widget tests, plus Firestore rules tests
 docs/           Setup guide and requirement traceability
