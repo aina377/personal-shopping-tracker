@@ -10,7 +10,8 @@ A cross-platform mobile app (Flutter + Firebase) that helps university students 
 - Record expenses by category (13 default categories) and review them in a list with details.
 - Scan a receipt or checkout screen with on-device OCR (Google ML Kit). The app reads the items, prices, total paid and purchase date and suggests a category for each item.
 - Keep a shopping list, scan the checkout screen and review the items before they are saved as expenses.
-- Set budgets and get budget alerts as local notifications and as push notifications (Firebase Cloud Messaging, sent by a Cloud Function).
+- Set budgets and get budget alerts as notifications on the phone.
+- A Cloud Function that sends each alert as a Firebase Cloud Messaging push is included in `functions/`. Deploying it needs the Firebase Blaze plan, so it is not deployed in the demo project.
 - See spending charts and reports, and export them as PDF or Excel.
 - Light and dark themes with a shared design system.
 
