@@ -106,6 +106,7 @@ class ExpenseService {
           // used, so the time is then known.
           hasTime: draft.dateTime == null ? true : draft.hasTime,
           receiptId: receiptId,
+          adjustment: draft.adjustment,
         ),
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -142,6 +143,7 @@ class ExpenseService {
             dateTime: dateTime ?? existingExpense.dateTime,
             hasTime: hasTime ?? existingExpense.hasTime,
             receiptId: receiptId,
+            adjustment: existingExpense.adjustmentFor(price, quantity),
           ),
         );
   }
@@ -206,6 +208,7 @@ class ExpenseService {
     required DateTime dateTime,
     required bool hasTime,
     required String? receiptId,
+    double adjustment = 0,
   }) {
     // Without a time only the day is meaningful, so it is stored at local
     // midnight. That keeps budgets, filters and reports (which compare days)
@@ -221,6 +224,7 @@ class ExpenseService {
       'itemName': itemName.trim(),
       'price': price,
       'quantity': quantity,
+      'adjustment': adjustment,
       'note': note.trim(),
       // Timestamp stores the instant in UTC; Timestamp.toDate() converts it
       // back to the device's local time, so the wall-clock time is kept.
@@ -244,6 +248,7 @@ class ReceiptExpenseDraft {
     this.note = '',
     this.dateTime,
     this.hasTime = true,
+    this.adjustment = 0,
   });
 
   final String itemName;
@@ -259,4 +264,7 @@ class ReceiptExpenseDraft {
   /// False when the receipt gave a date but no time and the student did not
   /// set one, so "Time not recorded" is shown instead of an invented time.
   final bool hasTime;
+
+  /// See [Expense.adjustment].
+  final double adjustment;
 }

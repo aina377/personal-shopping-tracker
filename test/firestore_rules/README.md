@@ -2,8 +2,8 @@
 
 Automated proof that `firestore.rules` isolates each student's data and keeps
 the category catalogue administrator-only, and that usernames cannot be listed,
-stolen or pointed at someone else's email. 58 checks, all passing (last run
-2026-11-25).
+stolen or pointed at someone else's email. 63 checks, all passing (last run
+2026-12-10).
 
 ## Running it
 
@@ -39,7 +39,7 @@ demo project ID.
 | UCD014 admin in-use check | admin may run a `limit(1)` query, but not `limit(2)`, not an unlimited list, and not a direct read of an expense document |
 | Admin privacy (SRS 2.3) | admin cannot read a student budget, shopping list or profile |
 | Student isolation | a student reads only their own expenses, budgets, shopping list items and notifications |
-| Role escalation | a student cannot set `role: "admin"` on their own profile, but can rename themselves |
+| Role escalation | a student cannot set `role: "admin"` on their own profile or create an admin profile, but can rename themselves; only an admin can create a new admin profile, and cannot promote an existing student |
 | Categories | every signed-in user reads them; only an admin writes them |
 | Usernames | anyone can read one by name (to log in), nobody can list them; a user can claim only a free, valid, lower-case name with their own uid and email, and delete only their own |
 | Sign-up sequence | the exact steps the app performs: free-username check while signed out, profile and username created together in one transaction, own profile readable, removal of an unverified sign-up |

@@ -40,7 +40,7 @@ class BudgetAlertService {
     // The same sentence the dashboard banner shows.
     final message = summary.statusMessage(budget.period);
 
-    await _notificationService.createAlert(
+    final alertId = await _notificationService.createAlert(
       studentId: studentId,
       type: type,
       message: message,
@@ -48,8 +48,12 @@ class BudgetAlertService {
       budgetPeriodStart: budget.startDate,
     );
 
+    // Storing the alert also makes the `sendBudgetAlertPush` Cloud Function
+    // push it to the student's phones. This phone shows it straight away so
+    // the alert does not wait for the server; the push carries the same
+    // [alertId], so it replaces this notification instead of repeating it.
     await PushNotifications.instance.showBudgetAlert(
-      id: _alertId(),
+      alertId: alertId,
       title: AppNotification.titleFor(type),
       message: message,
     );
@@ -67,11 +71,5 @@ class BudgetAlertService {
       DateTime.now(),
       activeBudgetId: settings?.activeBudgetId,
     );
-  }
-
-  /// A fresh 31-bit identifier per save, so every Save action shows its own
-  /// notification instead of replacing the previous one in the tray.
-  static int _alertId() {
-    return DateTime.now().millisecondsSinceEpoch & 0x7fffffff;
   }
 }

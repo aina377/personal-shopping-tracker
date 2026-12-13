@@ -115,8 +115,13 @@ class ReportExportService {
   static List<List<String>> summaryRows(SpendingReport report) {
     final highest = report.highestCategory;
     final budget = report.budgetAmount;
+    final adjustment = _adjustmentOf(report);
     return <List<String>>[
       ['Period', '${report.period.label} (${_rangeLabel(report)})'],
+      if (adjustment != 0) ...[
+        ['Price before discounts', _ringgit(report.total - adjustment)],
+        ['Discounts, vouchers and fees', _signedRinggit(adjustment)],
+      ],
       ['Total spent', _ringgit(report.total)],
       ['Number of expenses', '${report.numberOfExpenses}'],
       ['Average per expense', _ringgit(report.averagePerExpense)],
@@ -135,6 +140,13 @@ class ReportExportService {
       ],
     ];
   }
+
+  static double _adjustmentOf(SpendingReport report) => _round2(
+    report.expenses.fold(0.0, (sum, expense) => sum + expense.adjustment),
+  );
+
+  static String _signedRinggit(double amount) =>
+      amount == 0 ? '-' : '${amount < 0 ? '-' : '+'}${_ringgit(amount.abs())}';
 
   // -------------------------------------------------------------------- PDF
 
@@ -158,8 +170,10 @@ class ReportExportService {
       List<String> headers,
       List<List<String>> rows, {
       Map<int, pw.Alignment> alignments = const {},
+      Map<int, pw.TableColumnWidth>? widths,
     }) {
       return pw.TableHelper.fromTextArray(
+        columnWidths: widths,
         headers: headers.map(_pdfSafe).toList(),
         data: rows.map((row) => row.map(_pdfSafe).toList()).toList(),
         headerStyle: pw.TextStyle(
@@ -174,6 +188,20 @@ class ReportExportService {
         border: null,
       );
     }
+
+    // The discount column is only printed when a receipt had one.
+    final adjusted = report.expenses.any((expense) => expense.adjustment != 0);
+    // Relative widths, so a date or "Qty" is never broken over two lines.
+    final columns = <double>[
+      1.6,
+      1.3,
+      2.8,
+      1.4,
+      1.25,
+      0.65,
+      if (adjusted) 1.3,
+      1.3,
+    ];
 
     document.addPage(
       pw.MultiPage(
@@ -233,7 +261,16 @@ class ReportExportService {
           ),
           heading('Expenses'),
           table(
-            const ['Date', 'Time', 'Item', 'Category', 'Price', 'Qty', 'Total'],
+            [
+              'Date',
+              'Time',
+              'Item',
+              'Category',
+              'Price',
+              'Qty',
+              if (adjusted) 'Discount',
+              'Total',
+            ],
             [
               for (final expense in report.expenses)
                 [
@@ -243,13 +280,17 @@ class ReportExportService {
                   expense.categoryName,
                   _ringgit(expense.price),
                   '${expense.quantity}',
+                  if (adjusted) _signedRinggit(expense.adjustment),
                   _ringgit(expense.totalAmount),
                 ],
             ],
-            alignments: const {
-              4: pw.Alignment.centerRight,
-              5: pw.Alignment.centerRight,
-              6: pw.Alignment.centerRight,
+            alignments: {
+              for (var column = 4; column < columns.length; column++)
+                column: pw.Alignment.centerRight,
+            },
+            widths: {
+              for (var column = 0; column < columns.length; column++)
+                column: pw.FlexColumnWidth(columns[column]),
             },
           ),
         ],
@@ -312,6 +353,7 @@ class ReportExportService {
       'Price (RM)',
       'Quantity',
       'Total (RM)',
+      'Discount/fee (RM)',
     ]);
     for (final expense in report.expenses) {
       expenses.appendRow(<CellValue?>[
@@ -322,6 +364,7 @@ class ReportExportService {
         DoubleCellValue(_round2(expense.price)),
         IntCellValue(expense.quantity),
         DoubleCellValue(_round2(expense.totalAmount)),
+        DoubleCellValue(_round2(expense.adjustment)),
       ]);
     }
     expenses.appendRow(<CellValue?>[
@@ -332,8 +375,9 @@ class ReportExportService {
       null,
       null,
       DoubleCellValue(_round2(report.total)),
+      DoubleCellValue(_adjustmentOf(report)),
     ]);
-    const widths = <double>[12, 18, 30, 22, 12, 10, 12];
+    const widths = <double>[12, 18, 30, 22, 12, 10, 12, 18];
     for (var column = 0; column < widths.length; column++) {
       expenses.setColumnWidth(column, widths[column]);
     }

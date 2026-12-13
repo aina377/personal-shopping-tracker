@@ -1,18 +1,20 @@
 # Firebase setup guide
 
-Everything in this file is done once, by hand, in the Firebase Console. None
-of it can be done from inside the application, which is deliberate: a student
-must never be able to give themselves the administrator role.
+The setup in this file is done once, by hand, in the Firebase Console. A
+student can never give themselves the administrator role.
 
 Firebase project: `personal-shopping-tracke-9b3a0`
 Console: <https://console.firebase.google.com/project/personal-shopping-tracke-9b3a0>
 
 ---
 
-## 1. Create the administrator account
+## 1. Create the first administrator account
 
-The SRS states the admin account is set up by the developer (UCD001 note 4,
-UCD002 note 3). There is no admin registration screen.
+The first admin account is set up by the developer, by the steps below. Every
+further admin is created in the app: sign in as an admin, tap **Add admin** on
+the Admin Dashboard, and enter a username, email address and password. The new
+admin must open the verification link sent to that address. This needs
+the latest `firestore.rules` to be published.
 
 1. Open the app and register a normal account with the email you want to use as
    the administrator, for example `admin@uitmjasin.test`. Registering through
@@ -73,7 +75,7 @@ firebase deploy --only firestore:rules --project personal-shopping-tracke-9b3a0
 
 | Collection | Student | Admin |
 | --- | --- | --- |
-| `users/{uid}` and `users/{uid}/settings` | own document only, cannot change own `role` | own document only |
+| `users/{uid}` and `users/{uid}/settings` | own document only, cannot change own `role` | own document only; may also create the profile of a new admin |
 | `usernames/{name}` | read one by name (needed to log in by username), cannot list; create or delete only their own | same as a student |
 | `expenses`, `budgets`, `notifications` | own documents only (`studentId`) | no access |
 | `receipts` (scanned receipt photos) | own photos only; create (size capped) and delete, no edit | no access |

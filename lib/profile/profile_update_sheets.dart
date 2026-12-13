@@ -27,15 +27,11 @@ Future<bool> showEditNameSheet(
   BuildContext context, {
   required UserProfile profile,
 }) async {
-  final controller = TextEditingController(text: profile.displayName);
   final result = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
-    builder: (sheetContext) {
-      return _EditNameSheet(profile: profile, controller: controller);
-    },
+    builder: (sheetContext) => _EditNameSheet(profile: profile),
   );
-  controller.dispose();
   return result ?? false;
 }
 
@@ -111,10 +107,9 @@ String updateErrorMessage(Object error) {
 }
 
 class _EditNameSheet extends StatefulWidget {
-  const _EditNameSheet({required this.profile, required this.controller});
+  const _EditNameSheet({required this.profile});
 
   final UserProfile profile;
-  final TextEditingController controller;
 
   @override
   State<_EditNameSheet> createState() => _EditNameSheetState();
@@ -123,8 +118,17 @@ class _EditNameSheet extends StatefulWidget {
 class _EditNameSheetState extends State<_EditNameSheet> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final ProfileService _profileService = ProfileService();
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.profile.displayName,
+  );
   bool _saving = false;
   String? _errorMessage;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
@@ -137,7 +141,7 @@ class _EditNameSheetState extends State<_EditNameSheet> {
     try {
       await _profileService.updateDisplayName(
         uid: widget.profile.uid,
-        displayName: widget.controller.text,
+        displayName: _controller.text,
       );
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -160,7 +164,7 @@ class _EditNameSheetState extends State<_EditNameSheet> {
         Form(
           key: _formKey,
           child: TextFormField(
-            controller: widget.controller,
+            controller: _controller,
             enabled: !_saving,
             textCapitalization: TextCapitalization.words,
             decoration: InputDecoration(

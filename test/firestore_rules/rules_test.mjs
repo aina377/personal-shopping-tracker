@@ -233,6 +233,43 @@ await check(
   () => updateDoc(doc(student, 'users', STUDENT), { displayName: 'Aina' }),
 );
 
+// ---- Adding another administrator --------------------------------------
+const newAdminProfile = { role: 'admin', email: 'a2@test' };
+
+await check(
+  'admin CAN create the profile of a new admin',
+  'allow',
+  () => setDoc(doc(admin, 'users', 'admin-uid-2'), newAdminProfile),
+);
+
+await check(
+  'student CANNOT create an admin profile for someone else',
+  'deny',
+  () => setDoc(doc(student, 'users', 'admin-uid-3'), newAdminProfile),
+);
+
+await check(
+  'a new account CANNOT register itself as admin',
+  'deny',
+  () =>
+    setDoc(
+      doc(testEnv.authenticatedContext('self-uid').firestore(), 'users', 'self-uid'),
+      newAdminProfile,
+    ),
+);
+
+await check(
+  'admin CANNOT turn an existing student into an admin',
+  'deny',
+  () => setDoc(doc(admin, 'users', STUDENT), newAdminProfile),
+);
+
+await check(
+  'admin CANNOT create a student profile for someone else',
+  'deny',
+  () => setDoc(doc(admin, 'users', 'someone-uid'), { role: 'student' }),
+);
+
 // ---- Categories --------------------------------------------------------
 await check(
   'student CAN read categories',

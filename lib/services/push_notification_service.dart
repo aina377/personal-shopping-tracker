@@ -13,8 +13,12 @@ abstract class PushNotificationService {
   Future<bool> requestPermission();
 
   /// Displays a budget alert immediately.
+  ///
+  /// [alertId] is the Firestore id of the stored alert. Showing the same alert
+  /// twice (once from the app, once from the push) replaces the notification
+  /// instead of stacking a second one.
   Future<void> showBudgetAlert({
-    required int id,
+    required String alertId,
     required String title,
     required String message,
   });
@@ -31,7 +35,7 @@ class NoopPushNotificationService implements PushNotificationService {
 
   @override
   Future<void> showBudgetAlert({
-    required int id,
+    required String alertId,
     required String title,
     required String message,
   }) async {}

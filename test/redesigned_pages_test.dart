@@ -216,6 +216,42 @@ void main() {
     });
   });
 
+  testWidgets('Reports shows each period\'s budget without it being selected', (
+    tester,
+  ) async {
+    final week = BudgetRange.forPeriod(BudgetPeriod.weekly, _now);
+    await _open(
+      tester,
+      ReportsPage(
+        studentId: 'u1',
+        budgetsStream: Stream.value([
+          _monthly(),
+          Budget(
+            id: 'w',
+            studentId: 'u1',
+            amount: 120,
+            period: BudgetPeriod.weekly,
+            startDate: week.start,
+            endDate: week.end,
+            createdAt: _now,
+            updatedAt: _now,
+          ),
+        ]),
+        // Only the weekly budget is on the dashboard.
+        budgetSettingsStream: Stream.value(
+          BudgetSettings(activeBudgetId: 'w', updatedAt: _now),
+        ),
+        expensesStream: Stream.value([_expense('a', 'Lunch', 12, 0)]),
+      ),
+    );
+
+    expect(find.textContaining('RM 120.00 budget'), findsOneWidget);
+
+    await tester.tap(find.text('Monthly'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.textContaining('RM 500.00 budget'), findsOneWidget);
+  });
+
   testWidgets('Reports switches between weekly and monthly', (tester) async {
     await _open(
       tester,

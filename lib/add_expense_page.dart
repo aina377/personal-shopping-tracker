@@ -455,6 +455,12 @@ class _AddExpensePageState extends State<AddExpensePage> {
               categoryIcon: category?.iconData,
               price: double.tryParse(_priceController.text.trim()),
               quantity: int.tryParse(_quantityController.text.trim()) ?? 1,
+              adjustment:
+                  widget.existingExpense?.adjustmentFor(
+                    double.tryParse(_priceController.text.trim()) ?? 0,
+                    int.tryParse(_quantityController.text.trim()) ?? 1,
+                  ) ??
+                  0,
               date: _purchaseDate,
               time: _purchaseTime,
               today: widget.clock(),
@@ -786,6 +792,7 @@ class _LivePreview extends StatelessWidget {
     required this.categoryIcon,
     required this.price,
     required this.quantity,
+    required this.adjustment,
     required this.date,
     required this.time,
     required this.today,
@@ -798,6 +805,7 @@ class _LivePreview extends StatelessWidget {
   /// Null until a valid price is typed.
   final double? price;
   final int quantity;
+  final double adjustment;
   final DateTime date;
   final TimeOfDay? time;
   final DateTime today;
@@ -838,7 +846,7 @@ class _LivePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final price = this.price;
     final validPrice = price != null && price.isFinite && price > 0;
-    final total = validPrice ? price * quantity : 0.0;
+    final total = validPrice ? price * quantity + adjustment : 0.0;
 
     return TiltOnTouch(
       child: GlassCard(

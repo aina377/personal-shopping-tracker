@@ -7,9 +7,9 @@ import 'shopping_list.dart' show asFirestoreDate;
 
 /// Application role stored in `users/{uid}.role`.
 ///
-/// The admin role is never granted from inside the application. A trusted
-/// person sets `role: "admin"` manually in the Firebase Console, as documented
-/// in `docs/admin_setup.md`.
+/// Nobody can make themselves an administrator. The first one is set by hand in
+/// the Firebase Console, as documented in `docs/admin_setup.md`; after that an
+/// administrator can create further admin accounts (`AdminAccountService`).
 enum UserRole {
   student,
   admin;
@@ -36,6 +36,7 @@ class UserProfile {
     this.profileImageBase64,
     this.username = '',
     this.emailVerificationRequired = false,
+    this.createdByAdmin = false,
   });
 
   final String uid;
@@ -47,11 +48,16 @@ class UserProfile {
   /// Held in `users/{uid}.username` and in `usernames/{username}`.
   final String username;
 
-  /// True for an email-and-password student account created after email
-  /// verification was added: it must open the link in the verification email
-  /// before it can use the app. Accounts made earlier, Google accounts and the
-  /// administrator do not have it, so they are never locked out.
+  /// True for an email-and-password account created after email verification
+  /// was added: it must open the link in the verification email before it can
+  /// use the app. Accounts made earlier and Google accounts do not have it, so
+  /// they are never locked out.
   final bool emailVerificationRequired;
+
+  /// True for an administrator whose account another administrator created in
+  /// the app. The first administrator, set up by hand, is not, and is never
+  /// asked to verify.
+  final bool createdByAdmin;
   final UserRole role;
 
   /// The profile photo, stored inside the profile document itself as a small
@@ -91,6 +97,7 @@ class UserProfile {
       displayName: data['displayName']?.toString() ?? '',
       username: data['username']?.toString() ?? '',
       emailVerificationRequired: data['emailVerificationRequired'] == true,
+      createdByAdmin: data['createdByAdmin'] != null,
       role: UserRole.fromStorageValue(data['role']),
       profileImageBase64: data['profileImageBase64']?.toString(),
       createdAt: asFirestoreDate(data['createdAt']),

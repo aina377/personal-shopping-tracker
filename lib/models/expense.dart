@@ -35,6 +35,7 @@ class Expense {
     required this.updatedAt,
     this.hasTime = true,
     this.receiptId,
+    this.adjustment = 0,
   });
 
   final String id;
@@ -66,8 +67,42 @@ class Expense {
   final DateTime createdAt;
   final DateTime updatedAt;
 
-  /// Amount actually spent on this line (SDD 5.4.2.6: price x quantity).
-  double get totalAmount => price * quantity;
+  /// This line's share of the vouchers, discounts and delivery fee of its
+  /// receipt, in RM. Negative when the student paid less than the printed
+  /// price, and 0 for most expenses.
+  final double adjustment;
+
+  /// Amount actually spent on this line: price x quantity (SDD 5.4.2.6), less
+  /// any voucher or discount.
+  double get totalAmount => price * quantity + adjustment;
+
+  /// The adjustment that still applies after an edit. A share worked out for
+  /// the old price or quantity does not fit new ones.
+  double adjustmentFor(double newPrice, int newQuantity) =>
+      newPrice == price && newQuantity == quantity ? adjustment : 0;
+
+  /// Splits [net] over the receipt [lines] in proportion to their amounts, in
+  /// whole sen, so the shares add up to [net] exactly. Nothing is split when it
+  /// would leave nothing to pay.
+  static List<double> shareAdjustment(List<double> lines, double net) {
+    final cents = [for (final line in lines) (line * 100).round()];
+    final total = cents.fold<int>(0, (running, value) => running + value);
+    final netCents = (net * 100).round();
+    if (netCents == 0 || total <= 0 || total + netCents <= 0) {
+      return List<double>.filled(lines.length, 0);
+    }
+
+    final shares = [
+      for (final value in cents) (netCents * value / total).round(),
+    ];
+    // Rounding can leave a sen over, which goes to the largest line.
+    var largest = 0;
+    for (var index = 1; index < cents.length; index++) {
+      if (cents[index] > cents[largest]) largest = index;
+    }
+    shares[largest] += netCents - shares.fold<int>(0, (a, b) => a + b);
+    return [for (final share in shares) share / 100];
+  }
 
   factory Expense.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> document,
@@ -92,6 +127,7 @@ class Expense {
       source: ExpenseSource.fromStorageValue(data['source']),
       note: data['note']?.toString() ?? '',
       receiptId: data['receiptId']?.toString(),
+      adjustment: _asDouble(data['adjustment']),
       createdAt: _asDate(data['createdAt'] ?? data['dateTime'] ?? data['date']),
       updatedAt: _asDate(data['updatedAt'] ?? data['dateTime'] ?? data['date']),
     );

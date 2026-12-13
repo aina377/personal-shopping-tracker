@@ -333,6 +333,19 @@ class _ReceiptHero extends StatelessWidget {
                   ),
               ],
             ),
+            if (expense.adjustment != 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Includes ${expense.adjustment < 0 ? 'a discount of' : 'a fee of'} '
+                'RM ${expense.adjustment.abs().toStringAsFixed(2)} from the '
+                'receipt',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.75),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Align(
               alignment: Alignment.centerLeft,

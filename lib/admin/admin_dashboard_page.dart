@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_routes.dart';
+import '../auth/register_page.dart';
 import '../models/app_category.dart';
 import '../models/user_profile.dart';
+import '../services/admin_account_service.dart';
 import '../services/category_service.dart';
 import '../widgets/category_badge.dart';
 import '../widgets/profile_avatar.dart';
@@ -12,8 +14,9 @@ import 'admin_theme.dart';
 
 /// Landing screen for the administrator (UCD001 step 2.4).
 ///
-/// The administrator only manages the shared category catalogue and their own
-/// profile (where they also sign out). Nothing on this screen reads a student
+/// The administrator manages the shared category catalogue and their own
+/// profile (where they also sign out), and can create another administrator
+/// account. Nothing on this screen reads a student
 /// expense, budget, shopping list or notification: the SRS forbids it
 /// (SRS 2.3) and the Firestore rules deny it.
 ///
@@ -23,6 +26,7 @@ class AdminDashboardPage extends StatefulWidget {
   const AdminDashboardPage({
     required this.profile,
     this.categoriesStream,
+    this.createAdmin,
     this.now,
     super.key,
   });
@@ -32,6 +36,9 @@ class AdminDashboardPage extends StatefulWidget {
   /// Injected only by tests and previews; the app reads the `categories`
   /// collection.
   final Stream<List<Category>>? categoriesStream;
+
+  /// Injected only by tests; the app uses [AdminAccountService].
+  final CreateAdmin? createAdmin;
 
   /// The time used for the greeting; the current time when null.
   final DateTime? now;
@@ -58,6 +65,21 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   void _openProfile() {
     Navigator.of(context)
         .pushNamed(AppRoutes.profile, arguments: widget.profile);
+  }
+
+  Future<void> _addAdmin() async {
+    final email = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => RegisterPage(
+          createAdmin: widget.createAdmin ?? AdminAccountService().createAdmin,
+        ),
+      ),
+    );
+    if (email == null || !mounted) return;
+    showAppMessage(
+      context,
+      'Admin account created. A verification link was sent to $email.',
+    );
   }
 
   @override
@@ -121,21 +143,21 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                               children: [
                                 Expanded(
                                   child: _SmallTile(
-                                    icon: Icons.manage_accounts_rounded,
-                                    colors: AppColors.violet,
-                                    title: 'My profile',
-                                    subtitle: 'Account and sign out',
-                                    onTap: _openProfile,
+                                    icon: Icons.person_add_alt_1_rounded,
+                                    colors: AppColors.cyanPair,
+                                    title: 'Add admin',
+                                    subtitle: 'Create an admin account',
+                                    onTap: _addAdmin,
                                   ),
                                 ),
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: _SmallTile(
-                                    icon: Icons.auto_awesome_rounded,
-                                    colors: AppColors.cyanPair,
-                                    title: _keywordTitle(categories),
-                                    subtitle: 'Power category suggestions',
-                                    onTap: _openCategories,
+                                    icon: Icons.manage_accounts_rounded,
+                                    colors: AppColors.violet,
+                                    title: 'My profile',
+                                    subtitle: 'Account and sign out',
+                                    onTap: _openProfile,
                                   ),
                                 ),
                               ],
@@ -154,8 +176,6 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                             ),
                           ),
                         ],
-                        const SizedBox(height: 26),
-                        reveal(3, const _PrivacyNote()),
                         const SizedBox(height: 24),
                         const _Footer(),
                       ],
@@ -182,15 +202,6 @@ List<Category> _recentlyChanged(List<Category>? categories) {
       if (_changedAt(category) != null) category,
   ]..sort((a, b) => _changedAt(b)!.compareTo(_changedAt(a)!));
   return dated.take(3).toList();
-}
-
-String _keywordTitle(List<Category>? categories) {
-  if (categories == null) return 'Keywords';
-  final count = categories.fold<int>(
-    0,
-    (sum, category) => sum + category.keywords.length,
-  );
-  return '$count ${count == 1 ? 'keyword' : 'keywords'}';
 }
 
 // --------------------------------------------------------------------- hero
@@ -810,54 +821,6 @@ class _RecentList extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _PrivacyNote extends StatelessWidget {
-  const _PrivacyNote();
-
-  @override
-  Widget build(BuildContext context) {
-    return SoftCard(
-      padding: const EdgeInsets.all(18),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const GradientIconTile(
-            icon: Icons.lock_rounded,
-            colors: AppColors.indigo,
-            size: 44,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Privacy by design',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: adminInk,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Student spending, budgets, shopping lists and alerts stay '
-                  'private. The administrator account cannot open them.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.45,
-                    color: AppColors.inkSoft,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

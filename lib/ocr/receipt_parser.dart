@@ -14,10 +14,16 @@ import 'ocr_service.dart';
 /// Nothing is saved from here: the caller shows the result in the review list
 /// first (SRS UCD007 step 3).
 ReceiptScanResult parseReceiptLines(List<String> lines) {
-  final normalised = lines
-      .map(_normaliseLine)
-      .where((line) => line.isNotEmpty)
-      .toList(growable: false);
+  final normalised = _joinSplitTotals(
+    lines
+        .map(_normaliseLine)
+        .map(_repairLostRinggit)
+        .map(_tidyReceiptRow)
+        .map(_completeWholeRinggit)
+        .map(_repairSummaryLabel)
+        .where((line) => line.isNotEmpty)
+        .toList(growable: false),
+  );
 
   final items = <ScannedItem>[];
   // A receipt often prints the item name and its amount on separate lines.
@@ -33,10 +39,24 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
   final hasQuantityColumn = normalised.any(_isQuantityHeader);
 
   final adjustments = <ReceiptAdjustment>[];
+  // Tax and rounding rows, which only sometimes change what is paid.
+  final possible = <ReceiptAdjustment>[];
   double? totalPaid;
   var totalRank = 0;
+  double? printedSubtotal;
+
+  // Prices whose item name the scanner could not read, with their place in the
+  // list.
+  final unnamed = <({int at, double price})>[];
+  // Purchases are always printed above the totals. Everything below them
+  // (payment, wallet, tax summary, member details) is never an item.
+  var reachedTotals = false;
+  var nameContinuesBelow = false;
 
   for (final line in normalised) {
+    final continuesName = nameContinuesBelow;
+    nameContinuesBelow = false;
+
     if (_isDateOrTimeLine(line)) {
       pendingName = null;
       continue;
@@ -51,6 +71,17 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
       continue;
     }
 
+    // A "Subtotal" column header comes before any item, so it does not count.
+    // A subtotal with an amount ends the items even when none could be read.
+    if (_totalsRow.hasMatch(line) &&
+        (items.isNotEmpty ||
+            (_endOfItemsRow.hasMatch(line) &&
+                _trailingAmount.hasMatch(line)))) {
+      reachedTotals = true;
+    }
+
+    printedSubtotal ??= _readSubtotal(line);
+
     final total = _readTotal(line);
     if (total != null) {
       if (total.rank >= totalRank) {
@@ -61,7 +92,14 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
       continue;
     }
 
-    if (_isNonItemLine(line)) {
+    final charge = _readCharge(line);
+    if (charge != null) {
+      (charge.certain ? adjustments : possible).addAll(charge.lines);
+      pendingName = null;
+      continue;
+    }
+
+    if (reachedTotals || _isNonItemLine(line) || _paymentRow.hasMatch(line)) {
       pendingName = null;
       continue;
     }
@@ -69,6 +107,14 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
     final match = _trailingAmount.firstMatch(line);
     if (match == null) {
       final candidate = _cleanItemName(line);
+
+      if (continuesName && _isPlausibleName(candidate)) {
+        items[items.length - 1] = _renamed(
+          items.last,
+          '${items.last.itemName} $candidate',
+        );
+        continue;
+      }
 
       // The rest of a product name that wrapped past the price row, such as
       // "20s)" after "Party Pack (12g x".
@@ -130,7 +176,17 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
     }
     pendingName = null;
 
-    if (!_isPlausibleName(name)) continue;
+    if (!_isPlausibleName(name)) {
+      if (items.isNotEmpty && match.start == 0) {
+        unnamed.add((at: items.length, price: price));
+      }
+      continue;
+    }
+
+    if (_isUnreadTotals(name, price, items)) {
+      reachedTotals = true;
+      continue;
+    }
 
     items.add(
       ScannedItem(
@@ -140,16 +196,350 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
         suggestedCategoryId: matchCategoryId(name),
       ),
     );
+    // An online order receipt centres the price on a two line product name,
+    // so a price row without a name of its own has the rest of it below.
+    nameContinuesBelow =
+        hasVariationColumn && !_isPlausibleName(_cleanItemName(columns.name));
   }
+
+  _restoreUnnamedItems(items, unnamed, adjustments, totalPaid);
+
+  final settled = _settleAdjustments(items, adjustments, possible, totalPaid);
+  final unread = _unreadDifference(items, settled, printedSubtotal, totalPaid);
 
   final purchaseDate = findPurchaseDateDetail(lines);
   return ReceiptScanResult(
     items: List<ScannedItem>.unmodifiable(items),
     purchaseDate: purchaseDate?.date,
     purchaseDateHasTime: purchaseDate?.hasTime ?? false,
-    adjustments: List<ReceiptAdjustment>.unmodifiable(adjustments),
+    adjustments: List<ReceiptAdjustment>.unmodifiable([...settled, ?unread]),
     totalPaid: totalPaid,
   );
+}
+
+/// Adds back the prices whose names could not be read, with an empty name for
+/// the student to type. Done only when they make the items add up to the total
+/// exactly, which proves they are purchases and not stray numbers.
+void _restoreUnnamedItems(
+  List<ScannedItem> items,
+  List<({int at, double price})> unnamed,
+  List<ReceiptAdjustment> adjustments,
+  double? totalPaid,
+) {
+  if (unnamed.isEmpty || totalPaid == null) return;
+  var sum = 0.0;
+  for (final item in items) {
+    sum += (item.price ?? 0) * item.quantity;
+  }
+  for (final adjustment in adjustments) {
+    sum += adjustment.amount;
+  }
+  for (final missing in unnamed) {
+    sum += missing.price;
+  }
+  if ((sum - totalPaid).abs() >= 0.005) return;
+
+  // From the end, so the earlier places stay correct.
+  for (final missing in unnamed.reversed) {
+    items.insert(missing.at, ScannedItem(itemName: '', price: missing.price));
+  }
+}
+
+/// A row that starts with a totals label, after any item count. A product such
+/// as "Colgate Total" does not start with one.
+final RegExp _totalsRow = RegExp(
+  r'^(?:\d{1,3}\s+)?(?:merchandise\s+)?'
+  r'(?:sub[\s-]?total|(?:net\s*|grand\s*)?total|jumlah)\b',
+  caseSensitive: false,
+);
+
+/// A totals row that is only ever printed below the items.
+final RegExp _endOfItemsRow = RegExp(
+  r'^(?:\d{1,3}\s+)?(?:sub[\s-]?total|net[\s-]*total)\b',
+  caseSensitive: false,
+);
+
+/// "RM" misread as "RH", "RN" or "RA" in front of an amount.
+final RegExp _misreadRinggit = RegExp(
+  r'\bR[HNA]\b(?=\s*-?\.?\d)',
+  caseSensitive: false,
+);
+final RegExp _textBesideAmount = RegExp(
+  r'^(.*\b[Rr][Mm]\s?\d+\.\d{2})(?:\s+[A-Z]{3,}){1,2}$',
+);
+final RegExp _centsOnly = RegExp(r'(\s|RM)\.(\d{2})$', caseSensitive: false);
+final RegExp _minusWithoutDot = RegExp(r'(?<!\d)-\s?(\d{1,4})\s(\d{2})$');
+final RegExp _minusAfter = RegExp(r'(?<![\d.])(\d+\.\d{2})\s?-$');
+
+/// Repairs the ways an amount at the end of a row is commonly misread, such as
+/// "-25 56" for "-25.56", or words from behind the receipt joined to the row.
+String _tidyReceiptRow(String line) {
+  return line
+      .replaceAll(_misreadRinggit, 'RM')
+      .replaceFirstMapped(_textBesideAmount, (m) => m[1]!)
+      .replaceFirstMapped(_centsOnly, (m) => '${m[1]} 0.${m[2]}')
+      .replaceFirstMapped(_minusWithoutDot, (m) => '-${m[1]}.${m[2]}')
+      .replaceFirstMapped(_minusAfter, (m) => '-${m[1]}');
+}
+
+final RegExp _notACharge = RegExp(
+  r'\b(change|baki|cash|tunai|points?|balance|total|subtotal|jumlah)\b',
+  caseSensitive: false,
+);
+final RegExp _minusAmount = RegExp(
+  r'(?<!\d)[-−–]\s?(?:(?:rm|myr)\s?)?\d+[.,]\d{2}$',
+  caseSensitive: false,
+);
+final RegExp _subsidyRow = RegExp(
+  r'\bbudi\s?(?:95|madani)\b|\bsubsid[iy]\b',
+  caseSensitive: false,
+);
+final RegExp _feeRow = RegExp(
+  r'\b(?:service|svc)\s*(?:charge|chg)\b'
+  r'|\b(?:platform|handling|processing|packaging|booking|admin)\s+'
+  r'(?:fee|charge)\b',
+  caseSensitive: false,
+);
+final RegExp _roundingRow = RegExp(r'\bround\s?ing\b', caseSensitive: false);
+final RegExp _taxRow = RegExp(
+  r'\b(?:sst|gst|tax|cukai)\b',
+  caseSensitive: false,
+);
+
+/// Reads any other row that takes money off or adds to the bill, such as a fuel
+/// subsidy or a service charge. None of these is ever a purchased item.
+///
+/// [certain] is false for tax and rounding: tax is often already inside the
+/// prices, and rounding can go either way, so they count only when the total
+/// needs them.
+({List<ReceiptAdjustment> lines, bool certain})? _readCharge(String line) {
+  if (_notACharge.hasMatch(line)) return null;
+  final match = _trailingAmount.firstMatch(line);
+  if (match == null) return null;
+  final value = parseAmount(match.group(1)!);
+  if (value == null || value <= 0 || value > _maxPlausiblePrice) return null;
+
+  final label = _cleanItemName(
+    line
+        .substring(0, match.start)
+        .replaceFirst(RegExp(r'[\s\-−–]+$'), '')
+        .replaceFirst(RegExp(r'\s*\b(rm|myr)$', caseSensitive: false), ''),
+  );
+  ReceiptAdjustment signed(double amount) => ReceiptAdjustment(
+    kind: ReceiptAdjustmentKind.other,
+    label: _roundingRow.hasMatch(line) ? 'Rounding' : label,
+    amount: amount,
+  );
+
+  if (_subsidyRow.hasMatch(line) || _minusAmount.hasMatch(line)) {
+    return (lines: [signed(-value)], certain: true);
+  }
+  if (_feeRow.hasMatch(line)) return (lines: [signed(value)], certain: true);
+  if (_roundingRow.hasMatch(line)) {
+    return (lines: [signed(value), signed(-value)], certain: false);
+  }
+  if (_taxRow.hasMatch(line)) return (lines: [signed(value)], certain: false);
+  return null;
+}
+
+/// Chooses the rows that turn the item prices into the Total Paid exactly: the
+/// certain ones, plus as few tax or rounding rows as needed. A certain row is
+/// left out only when the receipt printed the same amount twice. Without a
+/// total, or when nothing adds up, the certain rows are kept as read.
+List<ReceiptAdjustment> _settleAdjustments(
+  List<ScannedItem> items,
+  List<ReceiptAdjustment> certain,
+  List<ReceiptAdjustment> possible,
+  double? totalPaid,
+) {
+  final all = [...certain, ...possible];
+  if (totalPaid == null || all.length > 12) return certain;
+
+  int cents(double amount) => (amount * 100).round();
+  var needed = cents(totalPaid);
+  for (final item in items) {
+    needed -= cents((item.price ?? 0) * item.quantity);
+  }
+
+  List<ReceiptAdjustment>? best;
+  var bestCost = 1 << 30;
+  for (var mask = 0; mask < (1 << all.length); mask++) {
+    bool used(int index) => mask & (1 << index) != 0;
+    var sum = 0;
+    var cost = 0;
+    var allowed = true;
+    for (var index = 0; index < all.length; index++) {
+      if (used(index)) {
+        sum += cents(all[index].amount);
+        if (index >= certain.length) cost++;
+      } else if (index < certain.length) {
+        cost += 100;
+        allowed =
+            allowed &&
+            Iterable<int>.generate(certain.length).any(
+              (other) =>
+                  other != index &&
+                  used(other) &&
+                  cents(certain[other].amount) == cents(certain[index].amount),
+            );
+      }
+    }
+    if (allowed && sum == needed && cost < bestCost) {
+      bestCost = cost;
+      best = [
+        for (var index = 0; index < all.length; index++)
+          if (used(index)) all[index],
+      ];
+    }
+  }
+  return best ?? certain;
+}
+
+final RegExp _subtotalRow = RegExp(
+  r'^(?:\d{1,3}\s+)?(?:merchandise\s+)?sub[\s-]?total\b',
+  caseSensitive: false,
+);
+
+double? _readSubtotal(String line) {
+  if (!_subtotalRow.hasMatch(line)) return null;
+  final match = _trailingAmount.firstMatch(line);
+  return match == null ? null : parseAmount(match.group(1)!);
+}
+
+/// What the receipt took off or added between the items and the Total Paid
+/// when the row saying so could not be read.
+///
+/// It is only trusted when it is a few sen of rounding, or when the printed
+/// subtotal proves the items were read correctly. Otherwise an item may be
+/// missing, and the student is warned about the difference instead.
+ReceiptAdjustment? _unreadDifference(
+  List<ScannedItem> items,
+  List<ReceiptAdjustment> adjustments,
+  double? subtotal,
+  double? totalPaid,
+) {
+  if (totalPaid == null || items.isEmpty) return null;
+
+  int cents(double amount) => (amount * 100).round();
+  var itemCents = 0;
+  for (final item in items) {
+    itemCents += cents((item.price ?? 0) * item.quantity);
+  }
+  var counted = itemCents;
+  for (final adjustment in adjustments) {
+    counted += cents(adjustment.amount);
+  }
+  final gap = cents(totalPaid) - counted;
+  if (gap == 0) return null;
+
+  final isRounding = gap.abs() <= 5;
+  if (!isRounding) {
+    if (subtotal == null) return null;
+    final printed = cents(subtotal);
+    if (printed != itemCents && printed != counted) return null;
+    // A larger gap is more likely a misread total than a deduction.
+    if (gap.abs() * 2 > printed) return null;
+  }
+  return ReceiptAdjustment(
+    kind: ReceiptAdjustmentKind.other,
+    label: isRounding ? 'Rounding' : 'Other discounts or charges',
+    amount: gap / 100,
+  );
+}
+
+/// How the receipt was paid, for when its totals row could not be read.
+final RegExp _paymentRow = RegExp(
+  r'(?:\bfeedme|\bgrab|\bboost|\bshopee|\be)[\s_-]?(?:wallet|pay)(?![a-z])'
+  r'|\bqr\s?pay\b|\bcashless\b|\b[a-z]ykasih\b|\bsumbangan\s+asas\b',
+  caseSensitive: false,
+);
+
+/// The words in front of the amount on a summary row, after any item count.
+final RegExp _rowLabel = RegExp(r'^(?:\d{1,3}\s+)?(.*?)(\s*\d+[.,]\d{2})?$');
+
+/// Faded print is often misread: "SubTotal" arrives as "sublotal" or
+/// "Siblotal", and "Net Total" as "Net Tota1" or only "Net". Such a row is
+/// given its real label back, so it is never listed as a purchased item.
+String _repairSummaryLabel(String line) {
+  final tax = line.replaceAll(r'$ST', 'SST');
+  final match = _rowLabel.firstMatch(tax);
+  if (match == null) return tax;
+  final amount = match.group(2) ?? '';
+  final label = match
+      .group(1)!
+      .toLowerCase()
+      .replaceAll(RegExp(r'[1|]'), 'l')
+      .replaceAll('0', 'o')
+      .replaceAll(RegExp(r'[^a-z]'), '')
+      // "NET TOTAL RM 3.00": the currency is not part of the label.
+      .replaceFirst(RegExp(r'(rm|myr)$'), '');
+
+  if (label == 'net' && amount.isNotEmpty) return 'Net Total$amount';
+  final subtotalDistance = _editDistance(label, 'subtotal');
+  if (subtotalDistance <= 2 ||
+      (label.startsWith('sub') && subtotalDistance <= 3)) {
+    return 'Subtotal$amount';
+  }
+  if (_editDistance(label, 'nettotal') <= 2) return 'Net Total$amount';
+  if (_editDistance(label, 'total') <= 1) return 'Total$amount';
+  return tax;
+}
+
+/// A row too badly misread to repair by its letters alone is still a totals row
+/// when it also costs exactly what the items above it add up to.
+bool _isUnreadTotals(String name, double price, List<ScannedItem> above) {
+  if (above.isEmpty) return false;
+  var sum = 0.0;
+  for (final item in above) {
+    sum += (item.price ?? 0) * item.quantity;
+  }
+  if ((sum - price).abs() >= 0.005) return false;
+  final lower = name.toLowerCase();
+  if (lower.split(' ').any((word) => _editDistance(word, 'subtotal') <= 2)) {
+    return true;
+  }
+  final label = lower.replaceAll(RegExp(r'[^a-z]'), '');
+  return _editDistance(label, 'subtotal') <= 3 ||
+      _editDistance(label, 'nettotal') <= 3;
+}
+
+/// How many letters must be added, removed or changed to turn [a] into [b].
+int _editDistance(String a, String b) {
+  var previous = List<int>.generate(b.length + 1, (index) => index);
+  for (var i = 1; i <= a.length; i++) {
+    final current = List<int>.filled(b.length + 1, i);
+    for (var j = 1; j <= b.length; j++) {
+      final change = previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1);
+      final remove = previous[j] + 1;
+      final add = current[j - 1] + 1;
+      var best = change < remove ? change : remove;
+      if (add < best) best = add;
+      current[j] = best;
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+final RegExp _totalLabelAlone = RegExp(
+  r'^(?:(?:net |grand )?total(?: \(?(?:rm|myr)\)?)?|subtotal)$',
+  caseSensitive: false,
+);
+
+/// Puts "Total (MYR)" and the amount printed below it back on one row.
+List<String> _joinSplitTotals(List<String> lines) {
+  final joined = <String>[];
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    if (_totalLabelAlone.hasMatch(line) &&
+        index + 1 < lines.length &&
+        _amountAlone.hasMatch(lines[index + 1])) {
+      joined.add('$line ${lines[++index]}');
+    } else {
+      joined.add(line);
+    }
+  }
+  return joined;
 }
 
 /// The table header of an online order receipt with a Variation column.
@@ -343,6 +733,9 @@ ReceiptAdjustment? _readAdjustment(String line) {
         'tax',
         'sst',
         'gst',
+        'saving',
+        'savings',
+        'saved',
       ])) {
     rank = 1;
   } else {
@@ -366,7 +759,7 @@ ReceiptAdjustment? _readAdjustment(String line) {
 /// empty rather than guessed, so the student types it. When several items are
 /// listed, they are returned in [ScannedItem.alternatives] for the student to
 /// choose from; they are never added together.
-ScannedItem parseSingleItemFromLines(List<String> lines) {
+ScannedItem parseSingleItemFromLines(List<String> lines, {double? mainPrice}) {
   final normalised = lines
       .map(_normaliseLine)
       .where((line) => line.isNotEmpty && !_isAddressLine(line))
@@ -374,7 +767,7 @@ ScannedItem parseSingleItemFromLines(List<String> lines) {
 
   final isSummary = _isCheckoutSummary(normalised);
   final total = _checkoutTotal(normalised)?.amount;
-  final price = total ?? _bestSingleItemPrice(normalised);
+  final price = total ?? mainPrice ?? _bestSingleItemPrice(normalised);
   final name = isSummary ? '' : _bestSingleItemName(normalised);
 
   final candidates = isSummary
@@ -841,6 +1234,7 @@ ReceiptPurchaseDate? findPurchaseDateDetail(List<String> lines) {
 
   ReceiptPurchaseDate? best;
   var bestRank = -1;
+  var bestIndex = 0;
 
   for (var index = 0; index < normalised.length; index++) {
     final line = normalised[index];
@@ -861,11 +1255,32 @@ ReceiptPurchaseDate? findPurchaseDateDetail(List<String> lines) {
     if (rank > bestRank) {
       best = found;
       bestRank = rank;
+      bestIndex = index;
       if (rank == 2) break;
     }
   }
 
-  return best;
+  if (best == null || best.hasTime) return best;
+  final time = _timeBeside(normalised, bestIndex);
+  return time == null
+      ? best
+      : ReceiptPurchaseDate(date: best.date.add(time), hasTime: true);
+}
+
+/// A time printed with AM or PM on a line next to the date. Opening hours are
+/// left alone, because they give two times.
+Duration? _timeBeside(List<String> lines, int dateIndex) {
+  for (final offset in const [-1, 1]) {
+    final index = dateIndex + offset;
+    if (index < 0 || index >= lines.length) continue;
+    final line = lines[index];
+    final times = _clockTime.allMatches(line).toList();
+    if (times.length != 1 || _anyDate.hasMatch(line)) continue;
+    if (_timeSuffix.hasMatch(line.substring(times.single.end))) {
+      return _timeOfDay(line);
+    }
+  }
+  return null;
 }
 
 /// The purchase date only, kept for existing callers. See
@@ -1003,8 +1418,6 @@ const List<String> nonItemKeywords = <String>[
   'refund',
   'voucher',
   'member',
-  'point',
-  'points',
   'ewallet',
   'e-wallet',
   'duitnow',
@@ -1012,12 +1425,10 @@ const List<String> nonItemKeywords = <String>[
   'tng',
   'paid',
   'payment',
-  'date',
-  'time',
   'tarikh',
-  'masa',
   'order no',
   'cheque',
+  'charges summary',
 ];
 
 const double _maxPlausiblePrice = 100000;
@@ -1037,16 +1448,96 @@ final RegExp _anyAmount = RegExp(
 
 final RegExp _isoDate = RegExp(r'(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})');
 final RegExp _dayFirstDate = RegExp(r'(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})');
-final RegExp _clockTime = RegExp(r'\b([01]?\d|2[0-3]):([0-5]\d)\b');
+
+/// "18:52", and "09:24PM" printed without a space.
+final RegExp _clockTime = RegExp(r'(?<!\d)([01]?\d|2[0-3]):\s?([0-5]\d)(?!\d)');
+
+/// AM or PM after the minutes and any seconds. Faded print gives "PN" or "FM".
+final RegExp _timeSuffix = RegExp(
+  r'^(?::[0-5]\d)?\s*([apf])\.?\s?[mnhr](?![a-z])',
+  caseSensitive: false,
+);
 final RegExp _anyDate = RegExp(r'\d{1,4}[/\-.]\d{1,2}[/\-.]\d{2,4}');
 final RegExp _repeatedWhitespace = RegExp(r'\s+');
 final RegExp _letter = RegExp(r'[A-Za-z]');
 
 String _normaliseLine(String raw) {
-  return raw.replaceAll(_repeatedWhitespace, ' ').trim();
+  return raw
+      .replaceAll(_repeatedWhitespace, ' ')
+      .trim()
+      // "2. 50" is "2.50".
+      .replaceFirstMapped(_spacedCents, (m) => '${m[1]}.${m[2]}')
+      // "1.5O" is "1.50": a letter O read in place of a zero.
+      .replaceFirstMapped(
+        _centsWithLetterO,
+        (m) => '${m[1]}${m[2]!.replaceAll(RegExp('[Oo]'), '0')}',
+      );
 }
 
+final RegExp _spacedCents = RegExp(r'(\d)\. (\d{2})$');
+final RegExp _centsWithLetterO = RegExp(r'(\d[.,])([Oo]\d|\d[Oo]|[Oo]{2})$');
+
+final RegExp _centsWithoutRinggit = RegExp(r'\s[.,](\d{2})$');
+
+/// The last column of a table row sometimes loses its first digits, so
+/// "4.09 1 4.09" is read as "4.09 1 .09". The same amount earlier on the row
+/// gives the missing digits back.
+String _repairLostRinggit(String line) {
+  final broken = _centsWithoutRinggit.firstMatch(line);
+  if (broken == null) return line;
+  final before = line.substring(0, broken.start);
+  final twins = _anyAmount
+      .allMatches(before)
+      .where((match) => match.group(2)!.endsWith(broken.group(1)!));
+  return twins.isEmpty ? line : '$before ${twins.last.group(2)}';
+}
+
+final RegExp _wholeRinggitAtEnd = RegExp(
+  r'\b(?:rm|myr)\s*\d{1,5}$',
+  caseSensitive: false,
+);
+
+/// "AIR MINERAL RM1" is a line priced RM1.00. Promotion text such as
+/// "Spend RM50" is left alone.
+String _completeWholeRinggit(String line) {
+  final match = _wholeRinggitAtEnd.firstMatch(line);
+  if (match == null) return line;
+  final before = line.substring(0, match.start);
+  final lower = ' ${before.toLowerCase()} ';
+  if (!_isPlausibleName(before) ||
+      _promotionWords.any((word) => _containsWholeWord(lower, word))) {
+    return line;
+  }
+  return '$line.00';
+}
+
+const List<String> _promotionWords = <String>[
+  'save',
+  'saved',
+  'saving',
+  'spend',
+  'free',
+  'min',
+  'minimum',
+  'above',
+  'get',
+  'off',
+];
+
+/// Date, time and loyalty point lines. The words alone are not enough, because
+/// "Ball Point Pen", "Tea Time Biscuit" and "Date Crunch Bar" are products.
+final RegExp _bookkeepingLine = RegExp(
+  r'^(points?|date|time|masa)\b[\s:#\-]*(rm)?[\d.,:/\s\-]*([ap]m)?$'
+  r'|\b(date|time|masa)\s*:'
+  r'|\b(order|paid|payment|receipt|invoice|print|purchase|transaction|ship|'
+  r'shipping|completed|delivery|expiry)\s+(date|time)\b'
+  r'|\bpoints?\s+(earned|redeemed|awarded|collected)\b'
+  r'|\b(bonus|reward|rewards|loyalty|earned|current|new|redeemed)\s+points?\b',
+  caseSensitive: false,
+);
+
 bool _isNonItemLine(String line) {
+  if (_bookkeepingLine.hasMatch(line)) return true;
   final lower = ' ${line.toLowerCase()} ';
   for (final keyword in nonItemKeywords) {
     if (_containsWholeWord(lower, keyword)) return true;
@@ -1133,19 +1624,21 @@ int _expandYear(int year) {
 /// "AM" or "PM" after a clock time, for example "2:32 PM".
 final RegExp _amPm = RegExp(r'\b[ap]\.?\s?m\b\.?', caseSensitive: false);
 
+/// The colon of a time printed after the date is often lost: "18.52", "1852".
+final RegExp _timeAfterDate = RegExp(
+  r'\d{1,2}[/\-]\d{1,2}[/\-]\d{4}\s+([01]\d|2[0-3])\.?([0-5]\d)$',
+);
+
 Duration? _timeOfDay(String line) {
-  final match = _clockTime.firstMatch(line);
+  final match = _clockTime.firstMatch(line) ?? _timeAfterDate.firstMatch(line);
   if (match == null) return null;
   var hours = int.parse(match.group(1)!);
   final minutes = int.parse(match.group(2)!);
 
   // A 12-hour time: "2:32 PM" is 14:32 and "12:05 AM" is 00:05.
-  final suffix = RegExp(
-    r'^\s*([ap])\.?\s?m\b',
-    caseSensitive: false,
-  ).firstMatch(line.substring(match.end));
+  final suffix = _timeSuffix.firstMatch(line.substring(match.end));
   if (suffix != null && hours <= 12) {
-    final isPm = suffix.group(1)!.toLowerCase() == 'p';
+    final isPm = suffix.group(1)!.toLowerCase() != 'a';
     if (isPm && hours < 12) hours += 12;
     if (!isPm && hours == 12) hours = 0;
   }
@@ -1172,7 +1665,78 @@ DateTime? _buildDate({
   return time == null ? date : date.add(time);
 }
 
+/// The price of one item. An old price ("WAS RM 25.90") is only used when the
+/// picture shows nothing else. A price without cents ("RM5"), or with the cents
+/// printed apart ("RM12" "90"), is read when no ordinary amount exists.
 double? _bestSingleItemPrice(List<String> lines) {
+  return _bestDecimalPrice(lines, skipOldPrices: true) ??
+      _bestDecimalPrice(lines, skipOldPrices: false) ??
+      _wholeRinggitPrice(lines);
+}
+
+const List<String> _oldPriceWords = <String>[
+  'was',
+  'usual price',
+  'harga asal',
+  'harga biasa',
+  'rrp',
+];
+
+const List<String> _newPriceWords = <String>['now', 'kini', 'harga baru'];
+
+double? _wholeRinggitPrice(List<String> lines) {
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index];
+    if (_isNotFinalPriceLine(line)) continue;
+    final match = _ringgitWithoutDecimals.firstMatch(line);
+    if (match == null) continue;
+
+    var cents = match.group(2);
+    if (cents == null &&
+        match.end == line.length &&
+        index + 1 < lines.length &&
+        _centsAlone.hasMatch(lines[index + 1])) {
+      cents = lines[index + 1];
+    }
+    final value = double.tryParse('${match.group(1)}.${cents ?? '00'}');
+    if (value != null && value > 0 && value <= _maxPlausiblePrice) {
+      return value;
+    }
+  }
+  return null;
+}
+
+final RegExp _ringgitWithoutDecimals = RegExp(
+  r'\b(?:rm|myr)\s*(\d{1,5})(?![\d.,])(?: (\d{2})(?![\w.,]))?',
+  caseSensitive: false,
+);
+final RegExp _centsAlone = RegExp(r'^\d{2}$');
+
+/// The price printed far larger than every other amount in a picture, as on a
+/// shelf label, or null when no single amount stands out. [lines] carries each
+/// recognised line with the height of its letters.
+double? findProminentPrice(Iterable<({String text, double height})> lines) {
+  final priced =
+      lines.where((line) => _anyAmount.hasMatch(line.text.trim())).toList()
+        ..sort((first, second) => second.height.compareTo(first.height));
+  if (priced.isEmpty) return null;
+  if (priced.length > 1 && priced.first.height < priced[1].height * 1.6) {
+    return null;
+  }
+  final match = _amountAlone.firstMatch(_normaliseLine(priced.first.text));
+  if (match == null) return null;
+  final value = parseAmount(match.group(1)!);
+  return value == null || value <= 0 || value > _maxPlausiblePrice
+      ? null
+      : value;
+}
+
+final RegExp _amountAlone = RegExp(
+  r'^(?:rm|myr)?\s*(\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})$',
+  caseSensitive: false,
+);
+
+double? _bestDecimalPrice(List<String> lines, {required bool skipOldPrices}) {
   double? best;
   var bestScore = -1;
 
@@ -1182,6 +1746,15 @@ double? _bestSingleItemPrice(List<String> lines) {
     if (_isNotFinalPriceLine(line)) continue;
 
     final lower = ' ${line.toLowerCase()} ';
+    final newPriceAt = _newPriceWords
+        .where((word) => _containsWholeWord(lower, word))
+        .map((word) => lower.indexOf(word) - 1)
+        .fold<int?>(null, (found, at) => found ?? at);
+    if (skipOldPrices &&
+        newPriceAt == null &&
+        _oldPriceWords.any((word) => _containsWholeWord(lower, word))) {
+      continue;
+    }
     final mentionsTotal =
         _containsWholeWord(lower, 'total') ||
         _containsWholeWord(lower, 'jumlah') ||
@@ -1195,6 +1768,7 @@ double? _bestSingleItemPrice(List<String> lines) {
       var score = 0;
       if (mentionsTotal) score += 100;
       if (match.group(1) != null) score += 50;
+      if (newPriceAt != null && match.start >= newPriceAt) score += 80;
 
       if (score > bestScore || (score == bestScore && value > (best ?? 0))) {
         best = value;

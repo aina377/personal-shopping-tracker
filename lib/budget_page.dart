@@ -83,194 +83,200 @@ class _BudgetPageState extends State<BudgetPage> {
       context: context,
       isScrollControlled: true,
       builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final periodRange = BudgetRange.forPeriod(selectedPeriod, now);
-            final matchingBudget = _currentBudgetForPeriod(
-              budgets,
-              period: selectedPeriod,
-              now: now,
-              activeBudgetId: settings?.activeBudgetId,
-            );
-            final suggestions = selectedPeriod == BudgetPeriod.weekly
-                ? const [50, 100, 150, 200]
-                : const [200, 300, 500, 800];
-            final typed = double.tryParse(amountController.text.trim());
+        return _ControllerOwner(
+          controller: amountController,
+          child: StatefulBuilder(
+            builder: (context, setSheetState) {
+              final periodRange = BudgetRange.forPeriod(selectedPeriod, now);
+              final matchingBudget = _currentBudgetForPeriod(
+                budgets,
+                period: selectedPeriod,
+                now: now,
+                activeBudgetId: settings?.activeBudgetId,
+              );
+              final suggestions = selectedPeriod == BudgetPeriod.weekly
+                  ? const [50, 100, 150, 200]
+                  : const [200, 300, 500, 800];
+              final typed = double.tryParse(amountController.text.trim());
 
-            return SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                0,
-                24,
-                24 + MediaQuery.viewInsetsOf(context).bottom,
-              ),
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SheetHeader(
-                      icon: Icons.savings_rounded,
-                      colors: AppColors.amber,
-                      title: matchingBudget == null
-                          ? 'Set a budget'
-                          : 'Update budget',
-                      subtitle:
-                          'Your target applies to the current week or calendar '
-                          'month.',
-                    ),
-                    const SizedBox(height: 22),
-                    const GroupLabel('Budget period'),
-                    const SizedBox(height: 8),
-                    SlidingSegmented<BudgetPeriod>(
-                      values: BudgetPeriod.values,
-                      selected: selectedPeriod,
-                      enabled: !saving,
-                      labelOf: (period) => period.label,
-                      iconOf: (period) => period == BudgetPeriod.weekly
-                          ? Icons.view_week_rounded
-                          : Icons.calendar_month_rounded,
-                      onChanged: (period) {
-                        final budget = _currentBudgetForPeriod(
-                          budgets,
-                          period: period,
-                          now: now,
-                          activeBudgetId: settings?.activeBudgetId,
-                        );
-                        setSheetState(() {
-                          selectedPeriod = period;
-                          amountController.text =
-                              budget?.amount.toStringAsFixed(2) ?? '';
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 18),
-                    TextFormField(
-                      controller: amountController,
-                      enabled: !saving,
-                      autofocus: amountController.text.isEmpty,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
+              return SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  0,
+                  24,
+                  24 + MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SheetHeader(
+                        icon: Icons.savings_rounded,
+                        colors: AppColors.amber,
+                        title: matchingBudget == null
+                            ? 'Set a budget'
+                            : 'Update budget',
+                        subtitle:
+                            'Your target applies to the current week or calendar '
+                            'month.',
                       ),
-                      onChanged: (_) => setSheetState(() {}),
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: 'Budget amount (RM)',
-                        prefixIcon: const Icon(
-                          Icons.account_balance_wallet_outlined,
-                        ),
-                        prefixText: 'RM ',
-                        fillColor: AppColors.surfaceAlt,
-                      ),
-                      validator: (value) {
-                        final amount = double.tryParse(value?.trim() ?? '');
-                        if (amount == null || !amount.isFinite || amount <= 0) {
-                          return 'Enter a valid amount greater than RM 0';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    // Quick amounts: one tap fills the field.
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final amount in suggestions)
-                          _AmountChip(
-                            amount: amount,
-                            selected: typed == amount.toDouble(),
-                            onTap: saving
-                                ? null
-                                : () => setSheetState(
-                                    () => amountController.text = amount
-                                        .toDouble()
-                                        .toStringAsFixed(2),
-                                  ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySoft.withValues(
-                          alpha: AppColors.isDark ? 0.55 : 0.8,
-                        ),
-                        borderRadius: BorderRadius.circular(AppRadii.sm),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.date_range_rounded,
-                            size: 18,
-                            color: AppColors.primaryDeep,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Covers ${_formatDate(periodRange.start)} - '
-                              '${_formatDate(periodRange.end)}',
-                              style: TextStyle(
-                                color: AppColors.inkSoft,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    GradientButton(
-                      label: saving ? 'Saving...' : 'Save budget',
-                      icon: Icons.check_circle_rounded,
-                      busy: saving,
-                      onPressed: () async {
-                        if (!formKey.currentState!.validate()) return;
-                        setSheetState(() => saving = true);
-                        try {
-                          final activeBudget = _currentBudgetForPeriod(
+                      const SizedBox(height: 22),
+                      const GroupLabel('Budget period'),
+                      const SizedBox(height: 8),
+                      SlidingSegmented<BudgetPeriod>(
+                        values: BudgetPeriod.values,
+                        selected: selectedPeriod,
+                        enabled: !saving,
+                        labelOf: (period) => period.label,
+                        iconOf: (period) => period == BudgetPeriod.weekly
+                            ? Icons.view_week_rounded
+                            : Icons.calendar_month_rounded,
+                        onChanged: (period) {
+                          final budget = _currentBudgetForPeriod(
                             budgets,
-                            period: selectedPeriod,
+                            period: period,
                             now: now,
                             activeBudgetId: settings?.activeBudgetId,
                           );
-                          await _budgetService.saveCurrentPeriodBudget(
-                            studentId: widget.studentId,
-                            amount: double.parse(amountController.text.trim()),
-                            period: selectedPeriod,
-                            existingBudget: activeBudget,
-                          );
-                          if (context.mounted) Navigator.pop(context);
-                        } catch (error) {
-                          if (!context.mounted) return;
-                          showAppMessage(
-                            context,
-                            'Unable to save budget.\n$error',
-                            isError: true,
-                          );
-                          setSheetState(() => saving = false);
-                        }
-                      },
-                    ),
-                  ],
+                          setSheetState(() {
+                            selectedPeriod = period;
+                            amountController.text =
+                                budget?.amount.toStringAsFixed(2) ?? '';
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                      TextFormField(
+                        controller: amountController,
+                        enabled: !saving,
+                        autofocus: amountController.text.isEmpty,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (_) => setSheetState(() {}),
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Budget amount (RM)',
+                          prefixIcon: const Icon(
+                            Icons.account_balance_wallet_outlined,
+                          ),
+                          prefixText: 'RM ',
+                          fillColor: AppColors.surfaceAlt,
+                        ),
+                        validator: (value) {
+                          final amount = double.tryParse(value?.trim() ?? '');
+                          if (amount == null ||
+                              !amount.isFinite ||
+                              amount <= 0) {
+                            return 'Enter a valid amount greater than RM 0';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      // Quick amounts: one tap fills the field.
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final amount in suggestions)
+                            _AmountChip(
+                              amount: amount,
+                              selected: typed == amount.toDouble(),
+                              onTap: saving
+                                  ? null
+                                  : () => setSheetState(
+                                      () => amountController.text = amount
+                                          .toDouble()
+                                          .toStringAsFixed(2),
+                                    ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft.withValues(
+                            alpha: AppColors.isDark ? 0.55 : 0.8,
+                          ),
+                          borderRadius: BorderRadius.circular(AppRadii.sm),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.date_range_rounded,
+                              size: 18,
+                              color: AppColors.primaryDeep,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Covers ${_formatDate(periodRange.start)} - '
+                                '${_formatDate(periodRange.end)}',
+                                style: TextStyle(
+                                  color: AppColors.inkSoft,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      GradientButton(
+                        label: saving ? 'Saving...' : 'Save budget',
+                        icon: Icons.check_circle_rounded,
+                        busy: saving,
+                        onPressed: () async {
+                          if (!formKey.currentState!.validate()) return;
+                          setSheetState(() => saving = true);
+                          try {
+                            final activeBudget = _currentBudgetForPeriod(
+                              budgets,
+                              period: selectedPeriod,
+                              now: now,
+                              activeBudgetId: settings?.activeBudgetId,
+                            );
+                            await _budgetService.saveCurrentPeriodBudget(
+                              studentId: widget.studentId,
+                              amount: double.parse(
+                                amountController.text.trim(),
+                              ),
+                              period: selectedPeriod,
+                              existingBudget: activeBudget,
+                            );
+                            if (context.mounted) Navigator.pop(context);
+                          } catch (error) {
+                            if (!context.mounted) return;
+                            showAppMessage(
+                              context,
+                              'Unable to save budget.\n$error',
+                              isError: true,
+                            );
+                            setSheetState(() => saving = false);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         );
       },
     );
-    amountController.dispose();
   }
 
   Budget? _currentBudgetForPeriod(
@@ -1280,4 +1286,28 @@ String _formatShortRange(DateTime start, DateTime end) {
 String _formatDate(DateTime date) {
   return '${date.day.toString().padLeft(2, '0')}/'
       '${date.month.toString().padLeft(2, '0')}/${date.year}';
+}
+
+/// Disposes [controller] only when the sheet leaves the screen. The future of
+/// showModalBottomSheet completes while the sheet is still sliding away, so
+/// disposing there crashes the text field that is still using it.
+class _ControllerOwner extends StatefulWidget {
+  const _ControllerOwner({required this.controller, required this.child});
+
+  final TextEditingController controller;
+  final Widget child;
+
+  @override
+  State<_ControllerOwner> createState() => _ControllerOwnerState();
+}
+
+class _ControllerOwnerState extends State<_ControllerOwner> {
+  @override
+  void dispose() {
+    widget.controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

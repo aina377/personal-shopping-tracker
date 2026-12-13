@@ -274,10 +274,12 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     // Each image is read on the device. One that cannot be read is skipped,
     // so one blurry screenshot does not lose the others.
     final texts = <List<String>>[];
+    final readPaths = <String>[];
     try {
       for (final path in paths) {
         try {
           texts.add(await ocrService.extractText(path));
+          readPaths.add(path);
         } on OcrUnreadableException {
           continue;
         }
@@ -312,7 +314,16 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     }
 
     await _addSingleScannedItem(
-      texts.isEmpty ? null : parseSingleItemFromLines(texts.first),
+      texts.isEmpty
+          ? null
+          : parseSingleItemFromLines(
+              texts.first,
+              mainPrice: ocrService is PrintedPriceReader
+                  ? (ocrService as PrintedPriceReader).prominentPriceFor(
+                      readPaths.first,
+                    )
+                  : null,
+            ),
     );
   }
 

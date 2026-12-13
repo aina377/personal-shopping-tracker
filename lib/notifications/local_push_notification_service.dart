@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../services/push_notification_service.dart';
+import 'notification_tap_router.dart';
 
 /// Device notification tray implementation used by UCD019 Receive Budget Alert.
 ///
@@ -30,16 +31,31 @@ class LocalPushNotificationService implements PushNotificationService {
     importance: Importance.high,
   );
 
-  static const NotificationDetails _alertDetails = NotificationDetails(
-    android: AndroidNotificationDetails(
-      channelId,
-      channelName,
-      channelDescription: channelDescription,
-      icon: _androidIcon,
-      importance: Importance.high,
-      priority: Priority.high,
-    ),
-  );
+  /// Every alert uses notification id 0 and is told apart by its tag (the
+  /// Firestore alert id). That is how the Firebase push, which Android posts
+  /// with the same tag and id 0, replaces the on-device alert for the same
+  /// budget alert instead of appearing a second time.
+  static const int _notificationId = 0;
+
+  static NotificationDetails _alertDetails(String alertId) {
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        channelId,
+        channelName,
+        channelDescription: channelDescription,
+        icon: _androidIcon,
+        importance: Importance.high,
+        priority: Priority.high,
+        tag: alertId,
+        // Replacing an alert that is already showing must not ring again.
+        onlyAlertOnce: true,
+        // Without this Android treats the alert as PRIVATE, and a phone whose
+        // lock screen hides private content (or that is still waiting for face
+        // unlock) shows nothing at all. PUBLIC lets the full alert appear.
+        visibility: NotificationVisibility.public,
+      ),
+    );
+  }
 
   final FlutterLocalNotificationsPlugin _plugin;
 
@@ -59,12 +75,24 @@ class LocalPushNotificationService implements PushNotificationService {
       settings: const InitializationSettings(
         android: AndroidInitializationSettings(_androidIcon),
       ),
+      // The app is already running (or in the background) when the alert is
+      // tapped.
+      onDidReceiveNotificationResponse: (_) =>
+          NotificationTapRouter.instance.registerTap(),
     );
     // Creating the channel up front means the alert is delivered with high
     // importance the very first time it is raised (Android 8.0 and newer).
     await _android?.createNotificationChannel(_channel);
 
     _initialised = true;
+
+    // The alert was tapped while the app was closed, so the system started the
+    // app from it. The callback above is not called in that case.
+    final NotificationAppLaunchDetails? launch = await _plugin
+        .getNotificationAppLaunchDetails();
+    if (launch?.didNotificationLaunchApp ?? false) {
+      NotificationTapRouter.instance.registerTap();
+    }
   }
 
   /// Asks for POST_NOTIFICATIONS on Android 13 and newer.
@@ -99,17 +127,17 @@ class LocalPushNotificationService implements PushNotificationService {
   /// Notifications page even when the device refuses to display it.
   @override
   Future<void> showBudgetAlert({
-    required int id,
+    required String alertId,
     required String title,
     required String message,
   }) async {
     try {
       await initialise();
       await _plugin.show(
-        id: id,
+        id: _notificationId,
         title: title,
         body: message,
-        notificationDetails: _alertDetails,
+        notificationDetails: _alertDetails(alertId),
       );
     } catch (error, stackTrace) {
       debugPrint('Unable to show the budget alert: $error\n$stackTrace');

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
 import '../widgets/ui/ui.dart';
+import 'account_guard.dart';
 import 'auth_widgets.dart';
 import 'login_page.dart';
 import 'verify_email_page.dart';
@@ -35,6 +36,31 @@ class _AuthGateState extends State<AuthGate> {
   /// gate moves on at once without waiting for the next profile update.
   final Set<String> _verifiedUids = <String>{};
 
+  Widget _screenFor(User user, UserProfile? data) {
+    // A missing document means the profile write has not landed yet.
+    // Defaulting to the student role keeps the least privilege.
+    final profile =
+        data ?? UserProfile.fallback(uid: user.uid, email: user.email ?? '');
+
+    // A new email-and-password account must verify the address first.
+    // Older accounts, Google accounts and the first administrator are
+    // exempt.
+    if (needsEmailVerification(
+          profile: profile,
+          emailVerified: user.emailVerified,
+        ) &&
+        !_verifiedUids.contains(user.uid)) {
+      return VerifyEmailPage(
+        email: user.email ?? profile.email,
+        forAdmin: profile.isAdmin,
+        onVerified: () => setState(() => _verifiedUids.add(user.uid)),
+      );
+    }
+
+    if (profile.isAdmin) return widget.adminBuilder(user, profile);
+    return widget.studentBuilder(user, profile);
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
@@ -61,28 +87,11 @@ class _AuthGateState extends State<AuthGate> {
               return const BrandLoadingScreen();
             }
 
-            // A missing document means the profile write has not landed yet.
-            // Defaulting to the student role keeps the least privilege.
-            final profile =
-                profileSnapshot.data ??
-                UserProfile.fallback(uid: user.uid, email: user.email ?? '');
-
-            if (profile.isAdmin) return widget.adminBuilder(user, profile);
-
-            // A new email-and-password student must verify the address first.
-            // Older accounts, Google accounts and the administrator are exempt.
-            if (needsEmailVerification(
-                  profile: profile,
-                  emailVerified: user.emailVerified,
-                ) &&
-                !_verifiedUids.contains(user.uid)) {
-              return VerifyEmailPage(
-                email: user.email ?? profile.email,
-                onVerified: () => setState(() => _verifiedUids.add(user.uid)),
-              );
-            }
-
-            return widget.studentBuilder(user, profile);
+            return AccountGuard(
+              profileMissing: profileSnapshot.data == null,
+              placeholder: const BrandLoadingScreen(),
+              child: _screenFor(user, profileSnapshot.data),
+            );
           },
         );
       },
@@ -90,15 +99,15 @@ class _AuthGateState extends State<AuthGate> {
   }
 }
 
-/// True when [profile] belongs to a student who still has to open the link in
+/// True when [profile] belongs to an account that still has to open the link in
 /// the verification email.
 bool needsEmailVerification({
   required UserProfile profile,
   required bool emailVerified,
 }) {
-  return !profile.isAdmin &&
-      profile.emailVerificationRequired &&
-      !emailVerified;
+  return profile.emailVerificationRequired &&
+      !emailVerified &&
+      (!profile.isAdmin || profile.createdByAdmin);
 }
 
 class _ProfileErrorScreen extends StatelessWidget {

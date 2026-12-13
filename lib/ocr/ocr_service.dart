@@ -24,6 +24,13 @@ abstract class OcrService {
   Future<void> dispose();
 }
 
+/// Implemented by a recogniser that also knows how large each price was
+/// printed.
+abstract class PrintedPriceReader {
+  /// The price that stood out in the last reading of [imagePath], or null.
+  double? prominentPriceFor(String imagePath);
+}
+
 /// One line read from a receipt, before the student reviews it.
 class ScannedItem {
   const ScannedItem({
@@ -151,7 +158,15 @@ class ReceiptScanResult {
   bool get isEmpty => items.isEmpty;
 }
 
-enum ReceiptAdjustmentKind { discount, voucher, shippingFee, shippingDiscount }
+enum ReceiptAdjustmentKind {
+  discount,
+  voucher,
+  shippingFee,
+  shippingDiscount,
+
+  /// A subsidy, service charge, tax, rounding or any other printed deduction.
+  other,
+}
 
 /// A non-item receipt line that changes what was paid. [amount] is signed:
 /// discounts, vouchers and shipping discounts are negative, a shipping fee is

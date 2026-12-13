@@ -16,7 +16,8 @@ const String kStillNotVerifiedMessage =
     'Your email address is not verified yet. Open the link in the email we '
     'sent, then try again.';
 
-/// Shown to a new student until they open the link in the verification email.
+/// Shown to a new account until its owner opens the link in the verification
+/// email.
 ///
 /// This stops an address that does not exist, or is mistyped, from becoming a
 /// working account: the link can only be opened by whoever can read that inbox.
@@ -29,6 +30,7 @@ class VerifyEmailPage extends StatefulWidget {
   const VerifyEmailPage({
     required this.email,
     required this.onVerified,
+    this.forAdmin = false,
     this.sendEmail,
     this.checkVerified,
     this.cancelSignUp,
@@ -39,6 +41,9 @@ class VerifyEmailPage extends StatefulWidget {
   });
 
   final String email;
+
+  /// An administrator account cannot register itself again.
+  final bool forAdmin;
 
   /// Called once, when the address turns out to be verified.
   final VoidCallback onVerified;
@@ -144,10 +149,13 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
         icon: Icons.alternate_email_rounded,
         colors: AppColors.amber,
         title: 'Wrong email address?',
-        message:
-            'This removes the sign-up for ${widget.email}, including the '
-            'username you chose, so you can register again with the right '
-            'address.',
+        message: widget.forAdmin
+            ? 'This removes the admin account for ${widget.email}, including '
+                  'its username. Another admin can then create it again with '
+                  'the right address.'
+            : 'This removes the sign-up for ${widget.email}, including the '
+                  'username you chose, so you can register again with the '
+                  'right address.',
         confirmLabel: 'Remove sign-up',
         onConfirm: () => Navigator.pop(dialogContext, true),
         cancelLabel: 'Keep it',

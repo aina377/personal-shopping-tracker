@@ -338,12 +338,14 @@ class _ReportsPageState extends State<ReportsPage> {
                 _selectedPeriod ?? budget?.period ?? BudgetPeriod.monthly;
             final range = BudgetRange.forPeriodOffset(period, _offset);
 
-            // The budget figures only make sense while the report shows the
-            // exact period that budget covers.
-            final budgetForRange =
-                (_offset == 0 && budget != null && budget.period == period)
-                ? budget
-                : null;
+            // Each report is compared with the budget of its own period, so
+            // weekly and monthly both show without switching the dashboard.
+            final budgetForRange = Budget.budgetForRange(
+              budgetSnapshot.data!,
+              period,
+              range,
+              activeBudgetId: settingsSnapshot.data?.activeBudgetId,
+            );
 
             return StreamBuilder<List<Expense>>(
               stream: _expensesStream,

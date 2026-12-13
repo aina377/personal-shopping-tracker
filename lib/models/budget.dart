@@ -175,6 +175,24 @@ class Budget {
     return active.length == 1 ? active.single : null;
   }
 
+  /// The [period] budget that covers the report [range], whether or not it is
+  /// the one shown on the dashboard. The dashboard choice only settles a tie.
+  static Budget? budgetForRange(
+    Iterable<Budget> budgets,
+    BudgetPeriod period,
+    BudgetRange range, {
+    String? activeBudgetId,
+  }) {
+    final matching = budgets
+        .where((b) => b.period == period && b.isActiveOn(range.start))
+        .toList();
+
+    for (final budget in matching) {
+      if (budget.id == activeBudgetId) return budget;
+    }
+    return matching.length == 1 ? matching.single : null;
+  }
+
   static double _asDouble(Object? value) {
     if (value is num) return value.toDouble();
     return double.tryParse(value?.toString() ?? '') ?? 0;

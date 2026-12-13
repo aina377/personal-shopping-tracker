@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../notifications/fcm_service.dart';
 import '../services/profile_service.dart';
 import '../utils/username.dart';
 
@@ -244,6 +245,12 @@ class AuthService {
   }
 
   Future<void> signOut() async {
+    // While still signed in, so this phone stops receiving the student's push
+    // alerts. Best effort: it never blocks signing out.
+    await FcmService.instance.unregisterDevice(
+      uid: _firebaseAuth.currentUser?.uid,
+    );
+
     await _firebaseAuth.signOut();
 
     try {
@@ -280,53 +287,56 @@ class AuthService {
     );
   }
 
-  String errorMessage(Object error) {
-    if (error is FirebaseAuthException) {
-      switch (error.code) {
-        case 'invalid-email':
-          return 'Please enter a valid email address.';
-        case 'email-already-in-use':
-          return 'An account already exists for this email address.';
-        case 'weak-password':
-          return 'Please use a stronger password.';
-        case 'user-not-found':
-        case 'wrong-password':
-        case 'invalid-credential':
-          return 'The username, email address or password is incorrect.';
-        case 'network-request-failed':
-          return 'Network error. Please check your internet connection.';
-        case 'too-many-requests':
-          return 'Too many attempts. Please wait a moment and try again.';
-      }
+  String errorMessage(Object error) => authErrorMessage(error);
+}
+
+/// The message shown for a failed sign-in or account creation.
+String authErrorMessage(Object error) {
+  if (error is FirebaseAuthException) {
+    switch (error.code) {
+      case 'invalid-email':
+        return 'Please enter a valid email address.';
+      case 'email-already-in-use':
+        return 'An account already exists for this email address.';
+      case 'weak-password':
+        return 'Please use a stronger password.';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'The username, email address or password is incorrect.';
+      case 'network-request-failed':
+        return 'Network error. Please check your internet connection.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
     }
-
-    if (error is UsernameTakenException) return kUsernameTakenMessage;
-
-    // Firestore errors (reading or writing usernames and profiles).
-    if (error is FirebaseException) {
-      switch (error.code) {
-        case 'permission-denied':
-          return 'The database refused the request. The Firestore security '
-              'rules may not be published yet (see docs/admin_setup.md), or '
-              'your account is not allowed to do this.';
-        case 'unavailable':
-        case 'deadline-exceeded':
-          return 'Network error. Please check your internet connection.';
-      }
-    }
-
-    if (error is GoogleSignInException) {
-      return 'Google Sign-In failed. Please check your Google Play services and try again.';
-    }
-
-    if (error is UnsupportedError) {
-      return error.message ?? 'Authentication could not be completed.';
-    }
-
-    if (error is StateError) {
-      return error.message.toString();
-    }
-
-    return 'Authentication could not be completed. Please try again.';
   }
+
+  if (error is UsernameTakenException) return kUsernameTakenMessage;
+
+  // Firestore errors (reading or writing usernames and profiles).
+  if (error is FirebaseException) {
+    switch (error.code) {
+      case 'permission-denied':
+        return 'The database refused the request. The Firestore security '
+            'rules may not be published yet (see docs/admin_setup.md), or '
+            'your account is not allowed to do this.';
+      case 'unavailable':
+      case 'deadline-exceeded':
+        return 'Network error. Please check your internet connection.';
+    }
+  }
+
+  if (error is GoogleSignInException) {
+    return 'Google Sign-In failed. Please check your Google Play services and try again.';
+  }
+
+  if (error is UnsupportedError) {
+    return error.message ?? 'Authentication could not be completed.';
+  }
+
+  if (error is StateError) {
+    return error.message.toString();
+  }
+
+  return 'Authentication could not be completed. Please try again.';
 }

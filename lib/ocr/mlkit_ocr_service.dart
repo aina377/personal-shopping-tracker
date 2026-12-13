@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'dart:math';
+
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import 'ocr_service.dart';
@@ -10,13 +12,17 @@ import 'receipt_parser.dart';
 ///
 /// The picked image is handed to ML Kit as an [InputImage] built from its file
 /// path. Receipt photos are stored separately in Firestore after review.
-class MlKitOcrService implements OcrService {
+class MlKitOcrService implements OcrService, PrintedPriceReader {
   MlKitOcrService({TextRecognizer? recognizer})
     : _recognizer =
           recognizer ?? TextRecognizer(script: TextRecognitionScript.latin);
 
   final TextRecognizer _recognizer;
   bool _isDisposed = false;
+  final Map<String, double?> _prominentPrices = <String, double?>{};
+
+  @override
+  double? prominentPriceFor(String imagePath) => _prominentPrices[imagePath];
 
   @override
   Future<List<String>> extractText(String imagePath) async {
@@ -42,7 +48,10 @@ class MlKitOcrService implements OcrService {
   @override
   Future<ScannedItem> parseSingleItem(String imagePath) async {
     final lines = await extractText(imagePath);
-    final item = parseSingleItemFromLines(lines);
+    final item = parseSingleItemFromLines(
+      lines,
+      mainPrice: prominentPriceFor(imagePath),
+    );
     if (item.itemName.isEmpty && item.price == null) {
       throw const OcrUnreadableException();
     }
@@ -78,6 +87,10 @@ class MlKitOcrService implements OcrService {
       for (final block in recognised.blocks) ...block.lines,
     ];
 
+    _prominentPrices[imagePath] = findProminentPrice(
+      lines.map((line) => (text: line.text, height: _letterHeight(line))),
+    );
+
     if (lines.isEmpty) {
       // Fall back to the flat text in case no block geometry was returned.
       return recognised.text
@@ -90,12 +103,49 @@ class MlKitOcrService implements OcrService {
     return _groupLinesIntoRows(lines);
   }
 
+  /// The height of the letters. The bounding box of a slanted line is taller
+  /// than its text, so the corner points are used when they are known.
+  double _letterHeight(TextLine line) {
+    final corners = line.cornerPoints;
+    if (corners.length < 4) return line.boundingBox.height;
+    final dx = (corners[3].x - corners[0].x).toDouble();
+    final dy = (corners[3].y - corners[0].y).toDouble();
+    return sqrt(dx * dx + dy * dy);
+  }
+
+  /// How far the photo is turned, in radians: the middle angle of the long
+  /// lines of text. 0 for a screenshot or a straight photo.
+  double _skewOf(List<TextLine> lines) {
+    final angles = <double>[];
+    for (final line in lines) {
+      final corners = line.cornerPoints;
+      if (corners.length < 4) continue;
+      final dx = (corners[1].x - corners[0].x).toDouble();
+      final dy = (corners[1].y - corners[0].y).toDouble();
+      // A short word gives too rough an angle.
+      if (dx <= 0 || sqrt(dx * dx + dy * dy) < _letterHeight(line) * 3) {
+        continue;
+      }
+      angles.add(atan2(dy, dx));
+    }
+    if (angles.isEmpty) return 0;
+    angles.sort();
+    final middle = angles[angles.length ~/ 2];
+    final degrees = middle.abs() * 180 / pi;
+    return degrees < 0.5 || degrees > 30 ? 0 : middle;
+  }
+
   List<String> _groupLinesIntoRows(List<TextLine> lines) {
+    // On a slanted photo the price at the right end of a row sits higher or
+    // lower than its name, so heights are compared along the slant.
+    final skew = _skewOf(lines);
+    final slope = tan(skew);
+    double centreOf(TextLine line) =>
+        line.boundingBox.center.dy - slope * line.boundingBox.center.dx;
+
     final sorted = List<TextLine>.from(lines)
       ..sort((first, second) {
-        final byTop = first.boundingBox.center.dy.compareTo(
-          second.boundingBox.center.dy,
-        );
+        final byTop = centreOf(first).compareTo(centreOf(second));
         return byTop != 0
             ? byTop
             : first.boundingBox.left.compareTo(second.boundingBox.left);
@@ -104,7 +154,9 @@ class MlKitOcrService implements OcrService {
     final averageHeight =
         sorted.fold<double>(
           0,
-          (total, line) => total + line.boundingBox.height,
+          (total, line) =>
+              total +
+              (skew == 0 ? line.boundingBox.height : _letterHeight(line)),
         ) /
         sorted.length;
     // Half a line height keeps two columns of the same row together without
@@ -115,7 +167,7 @@ class MlKitOcrService implements OcrService {
     var currentCentre = double.negativeInfinity;
 
     for (final line in sorted) {
-      final centre = line.boundingBox.center.dy;
+      final centre = centreOf(line);
       if (rows.isEmpty || (centre - currentCentre).abs() > tolerance) {
         rows.add(<TextLine>[line]);
         currentCentre = centre;

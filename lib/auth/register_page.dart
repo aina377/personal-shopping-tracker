@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/admin_account_service.dart';
 import '../services/profile_service.dart';
 import '../utils/username.dart';
 import '../widgets/password_strength.dart';
@@ -7,8 +8,15 @@ import '../widgets/ui/ui.dart';
 import 'auth_service.dart';
 import 'auth_widgets.dart';
 
+/// The Create account screen.
+///
+/// A student signs up with it. An administrator opens the same form with
+/// [createAdmin] to make the account of another administrator; the page then
+/// closes with the new email address.
 class RegisterPage extends StatefulWidget {
-  const RegisterPage({super.key});
+  const RegisterPage({this.createAdmin, super.key});
+
+  final CreateAdmin? createAdmin;
 
   @override
   State<RegisterPage> createState() => _RegisterPageState();
@@ -30,6 +38,8 @@ class _RegisterPageState extends State<RegisterPage> {
   /// message under it until the student types something else.
   String? _takenUsername;
 
+  bool get _forAdmin => widget.createAdmin != null;
+
   @override
   void dispose() {
     _usernameController.dispose();
@@ -45,18 +55,28 @@ class _RegisterPageState extends State<RegisterPage> {
     setState(() => _isSubmitting = true);
 
     try {
-      await _authService.registerWithEmailAndPassword(
-        email: _emailController.text,
-        password: _passwordController.text,
-        username: _usernameController.text,
-      );
+      final createAdmin = widget.createAdmin;
+      final email = _emailController.text.trim();
+      if (createAdmin != null) {
+        await createAdmin(
+          username: _usernameController.text,
+          email: email,
+          password: _passwordController.text,
+        );
+      } else {
+        await _authService.registerWithEmailAndPassword(
+          email: email,
+          password: _passwordController.text,
+          username: _usernameController.text,
+        );
+      }
 
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).pop(_forAdmin ? email : null);
     } on UsernameTakenException {
       _takenUsername = normalizeUsername(_usernameController.text);
       _formKey.currentState?.validate();
     } catch (error) {
-      _showError(_authService.errorMessage(error));
+      _showError(authErrorMessage(error));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -84,20 +104,26 @@ class _RegisterPageState extends State<RegisterPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const FadeSlideIn(
+          FadeSlideIn(
             child: AuthHeading(
-              overline: 'Join in a minute',
-              title: 'Create your account',
-              subtitle:
-                  'Choose a username, then add your email address and a '
-                  'password to get started.',
+              overline: _forAdmin ? 'Admin console' : 'Join in a minute',
+              title: _forAdmin ? 'Create admin account' : 'Create your account',
+              subtitle: _forAdmin
+                  ? 'Choose a username, then add the email address and a '
+                        'password for the new admin.'
+                  : 'Choose a username, then add your email address and a '
+                        'password to get started.',
             ),
           ),
           const SizedBox(height: 22),
-          const FadeSlideIn(
-            delay: Duration(milliseconds: 80),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 80),
             child: AuthSteps(
-              labels: ['Your details', 'Verify email', 'Start tracking'],
+              labels: [
+                'Your details',
+                'Verify email',
+                _forAdmin ? 'Start managing' : 'Start tracking',
+              ],
               current: 0,
             ),
           ),
@@ -209,8 +235,11 @@ class _RegisterPageState extends State<RegisterPage> {
                           SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'We will email you a link to confirm the address '
-                              'before you start.',
+                              _forAdmin
+                                  ? 'We will email the new admin a link to '
+                                        'confirm the address before they start.'
+                                  : 'We will email you a link to confirm the '
+                                        'address before you start.',
                               style: TextStyle(
                                 color: AppColors.muted,
                                 fontSize: 12.5,
@@ -227,29 +256,33 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
             ),
           ),
-          const SizedBox(height: 20),
-          FadeSlideIn(
-            delay: const Duration(milliseconds: 220),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'Already have an account?',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.75),
-                    fontWeight: FontWeight.w600,
+          if (!_forAdmin) ...[
+            const SizedBox(height: 20),
+            FadeSlideIn(
+              delay: const Duration(milliseconds: 220),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Already have an account?',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.75),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                TextButton(
-                  onPressed: _isSubmitting
-                      ? null
-                      : () => Navigator.of(context).maybePop(),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.spark),
-                  child: const Text('Log in'),
-                ),
-              ],
+                  TextButton(
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => Navigator.of(context).maybePop(),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.spark,
+                    ),
+                    child: const Text('Log in'),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

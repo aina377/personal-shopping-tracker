@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models/app_category.dart';
 import '../models/category_catalogue.dart';
+import '../models/expense.dart';
 import '../services/budget_alert_service.dart';
 import '../services/category_service.dart';
 import '../services/expense_service.dart';
@@ -158,8 +159,10 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         source: source,
         // Keeps a large emulator screenshot inside memory while leaving more
         // than enough resolution for the text recogniser.
-        maxWidth: 1600,
-        imageQuality: 90,
+        // Small receipt print needs the pixels. The stored copy is
+        // compressed separately.
+        maxWidth: 2400,
+        imageQuality: 95,
       );
       if (picked == null) return; // The student cancelled the picker.
       imagePath = picked.path;
@@ -284,9 +287,20 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
 
     setState(() => _isSaving = true);
 
-    final drafts = _rows
-        .map(
-          (row) => ReceiptExpenseDraft(
+    // The expenses add up to the Calculated total shown on this screen:
+    // vouchers, subsidies, charges and delivery are shared over the items.
+    final check = _reconcile();
+    final shares = Expense.shareAdjustment([
+      for (final row in _rows)
+        double.parse(row.priceController.text.trim()) *
+            int.parse(row.quantityController.text.trim()),
+    ], check.calculated - check.items);
+
+    final drafts = _rows.indexed
+        .map((entry) {
+          final (index, row) = entry;
+          return ReceiptExpenseDraft(
+            adjustment: shares[index],
             itemName: row.nameController.text.trim(),
             price: double.parse(row.priceController.text.trim()),
             quantity: int.parse(row.quantityController.text.trim()),
@@ -297,8 +311,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
               _purchaseTime,
             ),
             hasTime: _purchaseTime != null,
-          ),
-        )
+          );
+        })
         .toList(growable: false);
 
     // The photo is stored first, so every expense can point at it. A photo
@@ -692,6 +706,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         case ReceiptAdjustmentKind.discount:
           discount += adjustment.amount;
         case ReceiptAdjustmentKind.voucher:
+        case ReceiptAdjustmentKind.other:
           voucherLines.add(adjustment);
         case ReceiptAdjustmentKind.shippingFee:
         case ReceiptAdjustmentKind.shippingDiscount:
@@ -745,7 +760,11 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
           if (check.discount != 0) line('Discount', check.discount),
           for (final voucher in check.vouchers)
             line(
-              voucher.label.isEmpty ? 'Voucher' : voucher.label,
+              voucher.label.isNotEmpty
+                  ? voucher.label
+                  : voucher.kind == ReceiptAdjustmentKind.voucher
+                  ? 'Voucher'
+                  : 'Other',
               voucher.amount,
             ),
           if (check.shipping.abs() >= 0.005)

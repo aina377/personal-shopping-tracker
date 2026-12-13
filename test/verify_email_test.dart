@@ -9,6 +9,7 @@ const String _verifiedButton = "I've verified my email";
 UserProfile _profile({
   UserRole role = UserRole.student,
   bool required = true,
+  bool createdByAdmin = false,
 }) => UserProfile(
   uid: 'u1',
   email: 'aina@example.com',
@@ -17,6 +18,7 @@ UserProfile _profile({
     createdAt: null,
   updatedAt: null,
   emailVerificationRequired: required,
+  createdByAdmin: createdByAdmin,
 );
 
 Future<void> _show(
@@ -73,7 +75,17 @@ void main() {
       );
     });
 
-    test('the administrator is never locked out', () {
+    test('an admin created by another admin must', () {
+      expect(
+        needsEmailVerification(
+          profile: _profile(role: UserRole.admin, createdByAdmin: true),
+          emailVerified: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test('the first administrator is never locked out', () {
       expect(
         needsEmailVerification(
           profile: _profile(role: UserRole.admin),
