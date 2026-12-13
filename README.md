@@ -17,7 +17,6 @@ A cross-platform mobile app (Flutter + Firebase) that helps university students 
 **Administrators**
 
 - Manage the expense categories.
-- Add further administrator accounts from inside the app.
 - Cannot browse student spending: Firestore security rules limit what an administrator may read.
 
 ## Tech stack
