@@ -56,6 +56,10 @@ class BudgetService {
     required double amount,
     required BudgetPeriod period,
     Budget? existingBudget,
+
+    /// False when the app raises a budget by itself, so the budget the
+    /// dashboard follows does not change behind the student's back.
+    bool makeActive = true,
   }) async {
     final now = DateTime.now();
     final range = BudgetRange.forPeriod(period, now);
@@ -84,10 +88,12 @@ class BudgetService {
       batch.update(budgetReference, data);
     }
 
-    batch.set(settingsReference, <String, dynamic>{
-      'activeBudgetId': budgetReference.id,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    if (makeActive) {
+      batch.set(settingsReference, <String, dynamic>{
+        'activeBudgetId': budgetReference.id,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
     await batch.commit();
   }
 

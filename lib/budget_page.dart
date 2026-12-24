@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'models/budget.dart';
 import 'models/budget_settings.dart';
 import 'models/expense.dart';
+import 'models/fixed_expense.dart';
+import 'services/budget_rules.dart';
 import 'services/budget_service.dart';
 import 'services/budget_summary.dart';
 import 'services/expense_service.dart';
+import 'services/fixed_expense_service.dart';
+import 'widgets/budget_minimum_ui.dart';
 import 'widgets/spending_status_info.dart';
 import 'widgets/ui/ui.dart';
 
@@ -20,6 +26,7 @@ class BudgetPage extends StatefulWidget {
     this.budgetsStream,
     this.budgetSettingsStream,
     this.expensesStream,
+    this.fixedExpensesStream,
     super.key,
   });
 
@@ -30,6 +37,10 @@ class BudgetPage extends StatefulWidget {
   final Stream<List<Budget>>? budgetsStream;
   final Stream<BudgetSettings?>? budgetSettingsStream;
   final Stream<List<Expense>>? expensesStream;
+
+  /// The student's fixed expenses, which set the minimum of a budget. When a
+  /// test or preview injects the budgets but not these, there are none.
+  final Stream<List<FixedExpense>>? fixedExpensesStream;
 
   @override
   State<BudgetPage> createState() => _BudgetPageState();
@@ -46,9 +57,31 @@ class _BudgetPageState extends State<BudgetPage> {
   /// as the dashboard.
   late final Stream<List<Expense>> _expensesStream;
 
+  /// The latest fixed expenses, read when the budget editor opens.
+  List<FixedExpense> _fixedExpenses = const <FixedExpense>[];
+  StreamSubscription<List<FixedExpense>>? _fixedExpensesSubscription;
+
+  @override
+  void dispose() {
+    _fixedExpensesSubscription?.cancel();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    final fixedStream =
+        widget.fixedExpensesStream ??
+        (widget.budgetsStream != null
+            ? const Stream<List<FixedExpense>>.empty()
+            : FixedExpenseService().watchStudentFixedExpenses(
+                widget.studentId,
+              ));
+    _fixedExpensesSubscription = fixedStream.listen(
+      (items) => _fixedExpenses = items,
+      // Without them the editor simply shows no minimum.
+      onError: (_) {},
+    );
     _expensesStream =
         widget.expensesStream ??
         _expenseService.watchStudentExpenses(widget.studentId);
@@ -98,6 +131,12 @@ class _BudgetPageState extends State<BudgetPage> {
                   ? const [50, 100, 150, 200]
                   : const [200, 300, 500, 800];
               final typed = double.tryParse(amountController.text.trim());
+              final minimum = _minimumFor(
+                selectedPeriod,
+                budgets,
+                settings: settings,
+                now: now,
+              );
 
               return SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(
@@ -147,6 +186,15 @@ class _BudgetPageState extends State<BudgetPage> {
                           });
                         },
                       ),
+                      if (minimum.applies) ...[
+                        const SizedBox(height: 18),
+                        BudgetMinimumNotice(
+                          minimum: minimum,
+                          periodName: selectedPeriod == BudgetPeriod.weekly
+                              ? 'this week'
+                              : '${_monthNames[now.month - 1]} ${now.year}',
+                        ),
+                      ],
                       const SizedBox(height: 18),
                       TextFormField(
                         controller: amountController,
@@ -186,16 +234,20 @@ class _BudgetPageState extends State<BudgetPage> {
                         runSpacing: 8,
                         children: [
                           for (final amount in suggestions)
-                            _AmountChip(
-                              amount: amount,
-                              selected: typed == amount.toDouble(),
-                              onTap: saving
-                                  ? null
-                                  : () => setSheetState(
-                                      () => amountController.text = amount
-                                          .toDouble()
-                                          .toStringAsFixed(2),
-                                    ),
+                            Opacity(
+                              // A suggestion below the minimum cannot be used.
+                              opacity: amount < minimum.amount ? 0.4 : 1,
+                              child: _AmountChip(
+                                amount: amount,
+                                selected: typed == amount.toDouble(),
+                                onTap: saving || amount < minimum.amount
+                                    ? null
+                                    : () => setSheetState(
+                                        () => amountController.text = amount
+                                            .toDouble()
+                                            .toStringAsFixed(2),
+                                      ),
+                              ),
                             ),
                         ],
                       ),
@@ -240,6 +292,23 @@ class _BudgetPageState extends State<BudgetPage> {
                         busy: saving,
                         onPressed: () async {
                           if (!formKey.currentState!.validate()) return;
+                          var amount = double.parse(
+                            amountController.text.trim(),
+                          );
+
+                          // A budget lower than the minimum is not saved: the
+                          // student uses the minimum or changes the amount.
+                          if (minimum.applies && amount < minimum.amount) {
+                            final useMinimum = await showBudgetTooLowDialog(
+                              context,
+                              minimum: minimum,
+                              entered: amount,
+                            );
+                            if (!useMinimum) return;
+                            amount = minimum.amount;
+                            amountController.text = amount.toStringAsFixed(2);
+                          }
+
                           setSheetState(() => saving = true);
                           try {
                             final activeBudget = _currentBudgetForPeriod(
@@ -250,13 +319,27 @@ class _BudgetPageState extends State<BudgetPage> {
                             );
                             await _budgetService.saveCurrentPeriodBudget(
                               studentId: widget.studentId,
-                              amount: double.parse(
-                                amountController.text.trim(),
-                              ),
+                              amount: amount,
                               period: selectedPeriod,
                               existingBudget: activeBudget,
                             );
                             if (context.mounted) Navigator.pop(context);
+
+                            // A higher weekly budget can leave the monthly one
+                            // too low, so it is checked once this one is saved.
+                            if (selectedPeriod == BudgetPeriod.weekly &&
+                                mounted) {
+                              unawaited(
+                                offerBudgetRaiseIfNeeded(
+                                  this.context,
+                                  studentId: widget.studentId,
+                                  message:
+                                      'Your monthly budget must cover your '
+                                      'weekly budget for every week of the '
+                                      'month. Raise it to:',
+                                ),
+                              );
+                            }
                           } catch (error) {
                             if (!context.mounted) return;
                             showAppMessage(
@@ -276,6 +359,30 @@ class _BudgetPageState extends State<BudgetPage> {
           ),
         );
       },
+    );
+  }
+
+  /// The least a [period] budget can be this week or month, from the fixed
+  /// expenses and, for a monthly budget, this week's weekly budget.
+  BudgetMinimum _minimumFor(
+    BudgetPeriod period,
+    List<Budget> budgets, {
+    required BudgetSettings? settings,
+    required DateTime now,
+  }) {
+    if (period == BudgetPeriod.weekly) {
+      return BudgetRules.weeklyMinimum(fixedExpenses: _fixedExpenses, now: now);
+    }
+
+    return BudgetRules.monthlyMinimum(
+      fixedExpenses: _fixedExpenses,
+      now: now,
+      weeklyBudget: _currentBudgetForPeriod(
+        budgets,
+        period: BudgetPeriod.weekly,
+        now: now,
+        activeBudgetId: settings?.activeBudgetId,
+      )?.amount,
     );
   }
 
@@ -1250,6 +1357,21 @@ class _AmountChip extends StatelessWidget {
     );
   }
 }
+
+const _monthNames = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 const _months = [
   'Jan',

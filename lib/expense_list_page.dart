@@ -3,10 +3,13 @@ import 'package:flutter/services.dart';
 
 import 'add_expense_page.dart';
 import 'expense_detail_page.dart';
+import 'fixed_expense_form.dart';
 import 'models/category_catalogue.dart';
 import 'models/expense.dart';
+import 'models/fixed_expense.dart';
 import 'services/budget_summary.dart' show formatRinggit;
 import 'services/expense_service.dart';
+import 'services/fixed_expense_service.dart';
 import 'widgets/category_badge.dart';
 import 'widgets/category_catalogue_builder.dart';
 import 'widgets/ui/ui.dart';
@@ -18,6 +21,7 @@ class ExpenseListPage extends StatefulWidget {
   const ExpenseListPage({
     required this.studentId,
     this.expensesStream,
+    this.fixedExpensesStream,
     super.key,
   });
 
@@ -27,6 +31,10 @@ class ExpenseListPage extends StatefulWidget {
   /// expenses from Firestore.
   final Stream<List<Expense>>? expensesStream;
 
+  /// Injected only by tests and previews. When the expenses are injected but
+  /// these are not, the student has no fixed expenses.
+  final Stream<List<FixedExpense>>? fixedExpensesStream;
+
   @override
   State<ExpenseListPage> createState() => _ExpenseListPageState();
 }
@@ -34,7 +42,12 @@ class ExpenseListPage extends StatefulWidget {
 class _ExpenseListPageState extends State<ExpenseListPage> {
   // Created on first use, so the screen can be drawn without Firebase.
   late final ExpenseService _expenseService = ExpenseService();
+  late final FixedExpenseService _fixedExpenseService = FixedExpenseService();
   late final Stream<List<Expense>> _expensesStream;
+  late final Stream<List<FixedExpense>> _fixedExpensesStream;
+
+  /// Additional purchases, or the commitments that repeat.
+  ExpenseKind _tab = ExpenseKind.additional;
 
   final TextEditingController _searchController = TextEditingController();
 
@@ -50,6 +63,11 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
     _expensesStream =
         widget.expensesStream ??
         _expenseService.watchStudentExpenses(widget.studentId);
+    _fixedExpensesStream =
+        widget.fixedExpensesStream ??
+        (widget.expensesStream != null
+            ? const Stream<List<FixedExpense>>.empty()
+            : _fixedExpenseService.watchStudentFixedExpenses(widget.studentId));
   }
 
   @override
@@ -178,9 +196,51 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
         builder: (context) => AddExpensePage(
           studentId: widget.studentId,
           existingExpense: expense,
+          // From the Fixed tab a new expense starts as a fixed one.
+          initialKind: _tab,
         ),
       ),
     );
+  }
+
+  Future<void> _openFixedEditor(FixedExpense fixed) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) =>
+            FixedExpenseForm(studentId: widget.studentId, existing: fixed),
+      ),
+    );
+  }
+
+  Future<void> _deleteFixed(FixedExpense fixed) async {
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        icon: Icons.delete_outline_rounded,
+        danger: true,
+        title: 'Delete fixed expense?',
+        message:
+            'No more payments of "${fixed.name}" will be recorded. The '
+            'payments already recorded stay in your expenses.',
+        confirmLabel: 'Delete',
+        onConfirm: () => Navigator.pop(context, true),
+      ),
+    );
+
+    if (shouldDelete != true || !mounted) return;
+
+    try {
+      await _fixedExpenseService.deleteFixedExpense(fixed);
+      if (!mounted) return;
+      showAppMessage(context, 'Fixed expense deleted.');
+    } catch (error) {
+      if (!mounted) return;
+      showAppMessage(
+        context,
+        'Unable to delete the fixed expense.\n$error',
+        isError: true,
+      );
+    }
   }
 
   void _openExpenseDetails(Expense expense, String categoryIconName) {
@@ -266,7 +326,20 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
           );
         }
 
-        final allExpenses = snapshot.data!;
+        // A payment the app recorded for a fixed expense is listed under Fixed;
+        // Additional holds what the student bought.
+        final everything = snapshot.data!;
+        final allExpenses = everything
+            .where((expense) => expense.source != ExpenseSource.fixed)
+            .toList();
+        if (_tab == ExpenseKind.fixed) {
+          return _buildFixedTab(
+            catalogue,
+            everything
+                .where((expense) => expense.source == ExpenseSource.fixed)
+                .toList(),
+          );
+        }
 
         if (allExpenses.isEmpty) {
           return _page(
@@ -367,11 +440,126 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
     );
   }
 
+  /// The Fixed tab: the commitments, then the payments recorded for them.
+  Widget _buildFixedTab(CategoryCatalogue catalogue, List<Expense> payments) {
+    return StreamBuilder<List<FixedExpense>>(
+      stream: _fixedExpensesStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _page(
+            slivers: const [
+              _ListMessage(
+                icon: Icons.cloud_off_rounded,
+                title: 'Unable to load fixed expenses.',
+                colors: AppColors.rose,
+              ),
+            ],
+          );
+        }
+        if (!snapshot.hasData &&
+            snapshot.connectionState == ConnectionState.waiting) {
+          return _page(
+            slivers: const [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.only(top: 40),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ),
+            ],
+          );
+        }
+
+        final fixedExpenses = snapshot.data ?? const <FixedExpense>[];
+        final days = _groupByDay(payments);
+
+        if (fixedExpenses.isEmpty && payments.isEmpty) {
+          return _page(
+            slivers: const [
+              _ListMessage(
+                icon: Icons.event_repeat_rounded,
+                title: 'No fixed expenses yet.',
+                message:
+                    'Add rent, a bill or an instalment once, and the app '
+                    'records every payment for you.',
+              ),
+            ],
+          );
+        }
+
+        return _page(
+          hero: _FixedHero(fixedExpenses: fixedExpenses),
+          slivers: [
+            if (fixedExpenses.isNotEmpty) ...[
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: 10),
+                  child: GroupLabel('Your commitments'),
+                ),
+              ),
+              SliverList.builder(
+                itemCount: fixedExpenses.length,
+                itemBuilder: (context, index) {
+                  final fixed = fixedExpenses[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _FixedCard(
+                      fixed: fixed,
+                      iconName: catalogue.iconNameFor(
+                        categoryId: fixed.categoryId,
+                        categoryName: fixed.categoryName,
+                      ),
+                      onEdit: () => _openFixedEditor(fixed),
+                      onDelete: () => _deleteFixed(fixed),
+                    ),
+                  );
+                },
+              ),
+            ],
+            if (days.isNotEmpty) ...[
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.only(top: 12, bottom: 12),
+                  child: GroupLabel('Payments recorded'),
+                ),
+              ),
+              SliverList.builder(
+                itemCount: days.length,
+                itemBuilder: (context, index) => Padding(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: _DayGroup(
+                    day: days[index],
+                    catalogue: catalogue,
+                    onOpen: _openExpenseDetails,
+                    onEdit: _openExpenseEditor,
+                    onDelete: _deleteExpense,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
   Widget _page({Widget? hero, required List<Widget> slivers}) {
     return AuroraScrollPage(
       title: 'Expenses',
       overline: 'Spending',
-      hero: hero,
+      hero: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SlidingSegmented<ExpenseKind>(
+            values: ExpenseKind.values,
+            selected: _tab,
+            onDark: true,
+            labelOf: (kind) => kind.label,
+            onChanged: (kind) => setState(() => _tab = kind),
+          ),
+          if (hero != null) ...[const SizedBox(height: 16), hero],
+        ],
+      ),
       // Room for the add button over the last row.
       bodyPadding: const EdgeInsets.fromLTRB(20, 22, 20, 110),
       floatingActionButton: GradientFab(
@@ -873,9 +1061,13 @@ class _ExpenseRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isFixed = expense.source == ExpenseSource.fixed;
     final details = [
       expense.categoryName,
-      formatExpenseTime(expense),
+      if (isFixed)
+        'Fixed · ${(expense.fixedFrequency ?? FixedFrequency.monthly).label.toLowerCase()}'
+      else
+        formatExpenseTime(expense),
       if (expense.quantity > 1) 'x${expense.quantity}',
     ].join('  ·  ');
 
@@ -909,6 +1101,17 @@ class _ExpenseRow extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (isFixed) ...[
+                          const SizedBox(width: 6),
+                          const Tooltip(
+                            message: 'Recorded by a fixed expense',
+                            child: Icon(
+                              Icons.event_repeat_rounded,
+                              size: 15,
+                              color: AppColors.cyan,
+                            ),
+                          ),
+                        ],
                         if (expense.source == ExpenseSource.receipt) ...[
                           const SizedBox(width: 6),
                           const Tooltip(
@@ -948,6 +1151,208 @@ class _ExpenseRow extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the commitments come to: due this month, and per week and per month.
+class _FixedHero extends StatelessWidget {
+  const _FixedHero({required this.fixedExpenses});
+
+  final List<FixedExpense> fixedExpenses;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final monthStart = DateTime(now.year, now.month);
+    final monthEnd = DateTime(now.year, now.month + 1, 0);
+    final running = fixedExpenses.where((fixed) => !fixed.isFinishedOn(now));
+
+    var dueThisMonth = 0.0;
+    var perWeek = 0.0;
+    var perMonth = 0.0;
+    for (final fixed in running) {
+      dueThisMonth +=
+          fixed.amount * fixed.dueCountBetween(monthStart, monthEnd);
+      if (fixed.frequency == FixedFrequency.weekly) {
+        perWeek += fixed.amount;
+      } else {
+        perMonth += fixed.amount;
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FadeSlideIn(
+          delay: const Duration(milliseconds: 40),
+          child: Column(
+            children: [
+              Text(
+                'Due this month',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.72),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AnimatedAmount(
+                  value: dueThisMonth,
+                  duration: const Duration(milliseconds: 900),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 38,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.4,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        FadeSlideIn(
+          delay: const Duration(milliseconds: 90),
+          child: GlassFactStrip(
+            facts: [
+              GlassFact(
+                icon: Icons.event_repeat_rounded,
+                label: 'Running',
+                value: '${running.length}',
+              ),
+              GlassFact(
+                icon: Icons.view_week_rounded,
+                label: 'Each week',
+                value: formatRinggit(perWeek),
+              ),
+              GlassFact(
+                icon: Icons.calendar_month_rounded,
+                label: 'Each month',
+                value: formatRinggit(perMonth),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One commitment: what it is, what it costs, until when and what is next.
+class _FixedCard extends StatelessWidget {
+  const _FixedCard({
+    required this.fixed,
+    required this.iconName,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final FixedExpense fixed;
+  final String iconName;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final today = DateTime.now();
+    final finished = fixed.isFinishedOn(today);
+    final next = finished ? null : fixed.nextDueOnOrAfter(today);
+    final unit = fixed.frequency == FixedFrequency.weekly ? 'week' : 'month';
+    final status = finished
+        ? 'Finished on ${formatExpenseDate(fixed.endDate)}'
+        : next == null
+        ? 'Until ${formatExpenseDate(fixed.endDate)}'
+        : 'Next ${formatExpenseDate(next)}  ·  until '
+              '${formatExpenseDate(fixed.endDate)}';
+
+    return Opacity(
+      opacity: finished ? 0.6 : 1,
+      child: SoftCard(
+        onTap: onEdit,
+        padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
+        child: Row(
+          children: [
+            CategoryBadge(iconName: iconName, size: 46),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    fixed.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${fixed.categoryName}  ·  ${fixed.frequency.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    status,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  formatRinggit(fixed.amount),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: AppColors.ink,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                Text(
+                  'per $unit',
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              icon: Icon(Icons.more_vert_rounded, color: AppColors.muted),
+              onSelected: (value) => value == 'edit' ? onEdit() : onDelete(),
+              itemBuilder: (context) => const [
+                PopupMenuItem<String>(value: 'edit', child: Text('Edit')),
+                PopupMenuItem<String>(value: 'delete', child: Text('Delete')),
+              ],
+            ),
+          ],
         ),
       ),
     );

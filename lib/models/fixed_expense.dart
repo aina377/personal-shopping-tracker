@@ -1,0 +1,170 @@
+import 'dart:math' as math;
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// How often a fixed expense is paid.
+enum FixedFrequency {
+  weekly,
+  monthly;
+
+  String get storageValue => name;
+
+  String get label => switch (this) {
+    FixedFrequency.weekly => 'Weekly',
+    FixedFrequency.monthly => 'Monthly',
+  };
+
+  static FixedFrequency fromStorageValue(Object? value) {
+    return value?.toString() == FixedFrequency.weekly.storageValue
+        ? FixedFrequency.weekly
+        : FixedFrequency.monthly;
+  }
+}
+
+/// A commitment that is paid again and again for a fixed amount, such as rent,
+/// a phone bill or an instalment. Between [startDate] and [endDate] the app
+/// records it as an expense on every due date (see `FixedExpenseService`).
+///
+/// All dates are whole days: a fixed expense has no time of day.
+class FixedExpense {
+  const FixedExpense({
+    required this.id,
+    required this.studentId,
+    required this.name,
+    required this.categoryId,
+    required this.categoryName,
+    required this.amount,
+    required this.frequency,
+    required this.startDate,
+    required this.endDate,
+    required this.createdAt,
+    required this.updatedAt,
+    this.recordedThrough,
+  });
+
+  final String id;
+  final String studentId;
+  final String name;
+  final String categoryId;
+  final String categoryName;
+
+  /// What is paid on every due date, in RM.
+  final double amount;
+  final FixedFrequency frequency;
+
+  /// The first due date.
+  final DateTime startDate;
+
+  /// No payment is due after this day. The day itself is included.
+  final DateTime endDate;
+
+  /// The last due date already recorded as an expense, or null before the
+  /// first one. It is what stops a due date from being recorded twice, and
+  /// what keeps a payment the student deleted from coming back.
+  final DateTime? recordedThrough;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  /// A safety limit, about 96 years of weekly payments.
+  static const int _maxPayments = 5000;
+
+  /// The due date of payment number [index], counting from 0 at [startDate].
+  ///
+  /// Weekly payments fall every 7 days. Monthly payments fall on the same day
+  /// of every month; a month too short for it (the 31st in April) uses its
+  /// last day instead.
+  DateTime dueDate(int index) {
+    if (frequency == FixedFrequency.weekly) {
+      return DateTime(
+        startDate.year,
+        startDate.month,
+        startDate.day + 7 * index,
+      );
+    }
+
+    final monthIndex = startDate.month - 1 + index;
+    final year = startDate.year + monthIndex ~/ 12;
+    final month = monthIndex % 12 + 1;
+    final lastDay = DateTime(year, month + 1, 0).day;
+    return DateTime(year, month, math.min(startDate.day, lastDay));
+  }
+
+  /// The due dates from [from] to [to], both included, never after
+  /// [endDate].
+  List<DateTime> dueDatesBetween(DateTime from, DateTime to) {
+    final first = _dateOnly(from);
+    final last = _earlier(_dateOnly(to), _dateOnly(endDate));
+    final dates = <DateTime>[];
+
+    for (var index = 0; index < _maxPayments; index++) {
+      final due = dueDate(index);
+      if (due.isAfter(last)) break;
+      if (!due.isBefore(first)) dates.add(due);
+    }
+    return dates;
+  }
+
+  /// How many payments fall between [from] and [to], both included.
+  int dueCountBetween(DateTime from, DateTime to) =>
+      dueDatesBetween(from, to).length;
+
+  /// The first due date on or after [day], or null when none is left.
+  DateTime? nextDueOnOrAfter(DateTime day) {
+    final from = _dateOnly(day);
+    final end = _dateOnly(endDate);
+
+    for (var index = 0; index < _maxPayments; index++) {
+      final due = dueDate(index);
+      if (due.isAfter(end)) return null;
+      if (!due.isBefore(from)) return due;
+    }
+    return null;
+  }
+
+  /// True once the last due date has passed.
+  bool isFinishedOn(DateTime day) => _dateOnly(day).isAfter(_dateOnly(endDate));
+
+  factory FixedExpense.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> document,
+  ) {
+    final data = document.data() ?? <String, dynamic>{};
+    final recorded = data['recordedThrough'];
+
+    return FixedExpense(
+      id: document.id,
+      studentId: data['studentId']?.toString() ?? '',
+      name: data['name']?.toString() ?? 'Unnamed commitment',
+      categoryId: data['categoryId']?.toString() ?? '',
+      categoryName:
+          (data['categoryNameSnapshot'] ?? data['categoryName'])?.toString() ??
+          'Uncategorized',
+      amount: _asDouble(data['amount']),
+      frequency: FixedFrequency.fromStorageValue(data['frequency']),
+      startDate: _dateOnly(_asDate(data['startDate'])),
+      endDate: _dateOnly(_asDate(data['endDate'])),
+      recordedThrough: recorded == null ? null : _dateOnly(_asDate(recorded)),
+      createdAt: _asDate(data['createdAt']),
+      updatedAt: _asDate(data['updatedAt']),
+    );
+  }
+
+  static DateTime _dateOnly(DateTime date) =>
+      DateTime(date.year, date.month, date.day);
+
+  static DateTime _earlier(DateTime first, DateTime second) =>
+      first.isBefore(second) ? first : second;
+
+  static double _asDouble(Object? value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  static DateTime _asDate(Object? value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value.toLocal();
+    if (value is String) {
+      return DateTime.tryParse(value)?.toLocal() ?? DateTime(1970);
+    }
+    return DateTime(1970);
+  }
+}

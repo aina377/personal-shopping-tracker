@@ -18,9 +18,11 @@ import 'models/user_profile.dart';
 import 'notifications/fcm_service.dart';
 import 'notifications/notification_bootstrap.dart';
 import 'notifications/notification_tap_router.dart';
+import 'services/budget_alert_service.dart';
 import 'services/budget_service.dart';
 import 'services/budget_summary.dart';
 import 'services/expense_service.dart';
+import 'services/fixed_expense_service.dart';
 import 'services/notification_service.dart';
 import 'services/push_notification_service.dart';
 import 'widgets/ui/ui.dart';
@@ -119,6 +121,9 @@ class _DashboardPageState extends State<DashboardPage> {
     // Tell the Cloud Function which phone to send this student's alerts to.
     unawaited(FcmService.instance.registerDevice(widget.user.uid));
 
+    // Record the fixed expenses that fell due since the app was last open.
+    unawaited(_recordFixedExpenses());
+
     // Tapping a budget alert in the notification tray opens the Notifications
     // page. The tap may already be waiting if it is what launched the app.
     NotificationTapRouter.instance.addListener(_openNotificationsFromTap);
@@ -131,6 +136,20 @@ class _DashboardPageState extends State<DashboardPage> {
   void dispose() {
     NotificationTapRouter.instance.removeListener(_openNotificationsFromTap);
     super.dispose();
+  }
+
+  /// Fixed expenses are recorded by the app, not a server, so each opening
+  /// catches up on every due date that has passed. It stays quiet on failure:
+  /// the next opening tries again.
+  Future<void> _recordFixedExpenses() async {
+    try {
+      final recorded = await FixedExpenseService().recordDue(widget.user.uid);
+      if (recorded > 0) {
+        await BudgetAlertService().evaluate(studentId: widget.user.uid);
+      }
+    } catch (_) {
+      // See above.
+    }
   }
 
   void _openNotificationsFromTap() {
@@ -149,7 +168,12 @@ class _DashboardPageState extends State<DashboardPage> {
     if (!mounted || expense == null) return;
 
     // Firestore StreamBuilder akan mengemas kini dashboard secara automatik.
-    showAppMessage(context, 'Expense saved successfully!');
+    showAppMessage(
+      context,
+      expense['fixed'] == true
+          ? 'Fixed expense saved successfully!'
+          : 'Expense saved successfully!',
+    );
   }
 
   Future<void> _openRoute(String routeName, {Object? arguments}) {

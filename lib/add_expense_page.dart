@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import 'models/app_category.dart';
 import 'models/category_catalogue.dart';
+import 'fixed_expense_form.dart';
 import 'models/expense.dart';
 import 'ocr/receipt_scan_page.dart';
 import 'services/budget_alert_service.dart';
@@ -25,6 +26,7 @@ class AddExpensePage extends StatefulWidget {
   const AddExpensePage({
     required this.studentId,
     this.existingExpense,
+    this.initialKind = ExpenseKind.additional,
     this.clock = DateTime.now,
     this.categoryLoader,
     this.imagePicker,
@@ -33,6 +35,10 @@ class AddExpensePage extends StatefulWidget {
 
   final String studentId;
   final Expense? existingExpense;
+
+  /// Which form a new expense opens with. Opened from the Fixed tab of the
+  /// expense list, the Fixed form is shown first.
+  final ExpenseKind initialKind;
 
   /// Injected only by tests; the app uses the device camera and gallery.
   final ImagePicker? imagePicker;
@@ -104,6 +110,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
   bool _dateTimeEdited = false;
 
   bool _isSaving = false;
+
+  /// Additional is an ordinary purchase; Fixed is a commitment paid again and
+  /// again. Only a new expense can choose; an existing record keeps its kind.
+  late ExpenseKind _kind = widget.initialKind;
 
   @override
   void dispose() {
@@ -437,6 +447,15 @@ class _AddExpensePageState extends State<AddExpensePage> {
     final isNew = widget.existingExpense == null;
     final category = _catalogue.find(categoryId: _selectedCategory);
 
+    if (isNew && _kind == ExpenseKind.fixed) {
+      return FixedExpenseForm(
+        studentId: widget.studentId,
+        clock: widget.clock,
+        categoryLoader: widget.categoryLoader,
+        onKindChanged: (kind) => setState(() => _kind = kind),
+      );
+    }
+
     return AuroraScrollPage(
       title: isNew ? 'Add Expense' : 'Edit Expense',
       overline: isNew ? 'New record' : 'Update record',
@@ -447,6 +466,17 @@ class _AddExpensePageState extends State<AddExpensePage> {
       hero: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (isNew) ...[
+            SlidingSegmented<ExpenseKind>(
+              values: ExpenseKind.values,
+              selected: ExpenseKind.additional,
+              onDark: true,
+              enabled: !_isSaving,
+              labelOf: (kind) => kind.label,
+              onChanged: (kind) => setState(() => _kind = kind),
+            ),
+            const SizedBox(height: 14),
+          ],
           FadeSlideIn(
             delay: const Duration(milliseconds: 40),
             child: _LivePreview(

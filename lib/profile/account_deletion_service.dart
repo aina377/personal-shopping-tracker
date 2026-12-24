@@ -3,6 +3,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../services/budget_service.dart';
 import '../services/expense_service.dart';
+import '../services/fixed_expense_service.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../services/shopping_list_service.dart';
@@ -36,6 +37,7 @@ class AccountDeletionService {
     FirebaseAuth? firebaseAuth,
     GoogleSignIn? googleSignIn,
     ExpenseService? expenseService,
+    FixedExpenseService? fixedExpenseService,
     BudgetService? budgetService,
     ShoppingListService? shoppingListService,
     NotificationService? notificationService,
@@ -43,6 +45,9 @@ class AccountDeletionService {
   }) : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
        _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
        _expenseService = expenseService ?? ExpenseService(),
+       // Not a plain initializing formal: the field is private and settable.
+       // ignore: prefer_initializing_formals
+       _fixedExpenseService = fixedExpenseService,
        _budgetService = budgetService ?? BudgetService(),
        _shoppingListService = shoppingListService ?? ShoppingListService(),
        _notificationService = notificationService ?? NotificationService(),
@@ -51,6 +56,10 @@ class AccountDeletionService {
   final FirebaseAuth _firebaseAuth;
   final GoogleSignIn _googleSignIn;
   final ExpenseService _expenseService;
+
+  /// Created when first needed, so a test that deletes an account without a
+  /// Firebase connection does not have to supply one.
+  FixedExpenseService? _fixedExpenseService;
   final BudgetService _budgetService;
   final ShoppingListService _shoppingListService;
   final NotificationService _notificationService;
@@ -169,13 +178,15 @@ class AccountDeletionService {
   }
 
   /// Deletes the student's own documents before the authentication user, in
-  /// the order required by UCD005: expenses, budgets, shopping list,
+  /// the order required by UCD005: expenses, fixed expenses, budgets, shopping list,
   /// notifications, profile, then the Firebase Authentication user.
   Future<void> _deleteStudentData(User user) async {
     final uid = user.uid;
 
     try {
       await _expenseService.deleteExpensesForStudent(uid);
+      _fixedExpenseService ??= FixedExpenseService();
+      await _fixedExpenseService!.deleteFixedExpensesForStudent(uid);
 
       // BudgetService has no bulk delete, so the budgets are removed one by
       // one with the method that already exists.

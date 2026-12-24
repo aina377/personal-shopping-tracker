@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/budget.dart';
 import '../models/expense.dart';
+import '../models/fixed_expense.dart';
 import '../theme/app_theme.dart';
 
 /// Shared budget figures for one budget period (SDD 5.5.2.6).
@@ -16,7 +17,8 @@ class BudgetSummary {
   /// Spending recorded inside [budget]'s period, compared with its amount.
   ///
   /// Expenses are matched by purchase day only, so an expense without a
-  /// recorded time still counts on the right day.
+  /// recorded time still counts on the right day. A monthly fixed expense is
+  /// left out of a weekly budget.
   factory BudgetSummary.of(Budget budget, Iterable<Expense> expenses) {
     return BudgetSummary(
       budgetAmount: budget.amount,
@@ -87,7 +89,14 @@ class BudgetSummary {
     Budget budget,
     Iterable<Expense> expenses,
   ) {
-    return expenses.where((expense) => budget.isActiveOn(expense.purchaseDay));
+    return expenses.where((expense) {
+      if (!budget.isActiveOn(expense.purchaseDay)) return false;
+
+      // A weekly budget carries only the commitments paid every week. A
+      // monthly one, such as rent, belongs to the monthly budget.
+      return !(budget.period == BudgetPeriod.weekly &&
+          expense.fixedFrequency == FixedFrequency.monthly);
+    });
   }
 }
 

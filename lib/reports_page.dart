@@ -516,8 +516,9 @@ class _ReportHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final budget = report.budgetAmount;
-    final remaining = budget == null ? null : budget - report.total;
-    final share = budget == null || budget <= 0 ? null : report.total / budget;
+    final counted = report.spentAgainstBudget;
+    final remaining = budget == null ? null : budget - counted;
+    final share = budget == null || budget <= 0 ? null : counted / budget;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -656,6 +657,19 @@ class _ReportHero extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    if (report.setAsideFromBudget > 0) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'RM ${report.setAsideFromBudget.toStringAsFixed(2)} of '
+                        'monthly fixed payments is not counted in a weekly '
+                        'budget.',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ] else ...[
                     const SizedBox(height: 6),
                     Text(

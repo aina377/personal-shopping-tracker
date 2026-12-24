@@ -1,21 +1,28 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-/// How the expense was recorded (SDD table 3.4).
+import 'fixed_expense.dart';
+
+/// How the expense was recorded (SDD table 3.4). A fixed expense is recorded
+/// by the app itself on each due date.
 enum ExpenseSource {
   manual,
-  receipt;
+  receipt,
+  fixed;
 
   String get storageValue => name;
 
   String get label => switch (this) {
     ExpenseSource.manual => 'Manual',
     ExpenseSource.receipt => 'Receipt',
+    ExpenseSource.fixed => 'Fixed',
   };
 
   static ExpenseSource fromStorageValue(Object? value) {
-    return value?.toString() == ExpenseSource.receipt.storageValue
-        ? ExpenseSource.receipt
-        : ExpenseSource.manual;
+    final text = value?.toString();
+    for (final source in ExpenseSource.values) {
+      if (source.storageValue == text) return source;
+    }
+    return ExpenseSource.manual;
   }
 }
 
@@ -36,6 +43,8 @@ class Expense {
     this.hasTime = true,
     this.receiptId,
     this.adjustment = 0,
+    this.fixedExpenseId,
+    this.fixedFrequency,
   });
 
   final String id;
@@ -64,6 +73,11 @@ class Expense {
   /// was scanned from, or null for an expense typed in by hand (or whose photo
   /// could not be stored). Every line of one receipt shares the same id.
   final String? receiptId;
+
+  /// The fixed expense that recorded this payment, and how often it is paid.
+  /// Both are null for an expense the student entered or scanned.
+  final String? fixedExpenseId;
+  final FixedFrequency? fixedFrequency;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -128,6 +142,10 @@ class Expense {
       note: data['note']?.toString() ?? '',
       receiptId: data['receiptId']?.toString(),
       adjustment: _asDouble(data['adjustment']),
+      fixedExpenseId: data['fixedExpenseId']?.toString(),
+      fixedFrequency: data['fixedFrequency'] == null
+          ? null
+          : FixedFrequency.fromStorageValue(data['fixedFrequency']),
       createdAt: _asDate(data['createdAt'] ?? data['dateTime'] ?? data['date']),
       updatedAt: _asDate(data['updatedAt'] ?? data['dateTime'] ?? data['date']),
     );

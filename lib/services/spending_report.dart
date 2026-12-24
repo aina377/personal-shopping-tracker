@@ -1,5 +1,6 @@
 import '../models/budget.dart';
 import '../models/expense.dart';
+import '../models/fixed_expense.dart';
 
 /// Spending in one category for a report period.
 class CategoryTotal {
@@ -123,6 +124,20 @@ class SpendingReport {
   final double? budgetAmount;
 
   double get total => Expense.totalOf(expenses);
+
+  /// Monthly commitments such as rent belong to the monthly budget, so a
+  /// weekly report leaves them out when it is compared with a budget. Nothing
+  /// is left out of a monthly report.
+  double get setAsideFromBudget => period == BudgetPeriod.weekly
+      ? Expense.totalOf(
+          expenses.where(
+            (expense) => expense.fixedFrequency == FixedFrequency.monthly,
+          ),
+        )
+      : 0;
+
+  /// What counts against [budgetAmount].
+  double get spentAgainstBudget => total - setAsideFromBudget;
 
   int get numberOfExpenses => expenses.length;
 

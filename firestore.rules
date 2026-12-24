@@ -128,6 +128,15 @@ service cloud.firestore {
       allow update: if ownsExisting() && ownsIncoming();
     }
 
+    // ---- Fixed expenses -------------------------------------------------
+    // A commitment paid again and again (rent, a phone bill, an instalment).
+    // The app records each payment as an ordinary document in `expenses`.
+    match /fixedExpenses/{fixedId} {
+      allow read, delete: if ownsExisting();
+      allow create: if ownsIncoming();
+      allow update: if ownsExisting() && ownsIncoming();
+    }
+
     // ---- Budget alerts --------------------------------------------------
     match /notifications/{notificationId} {
       allow read, delete: if ownsExisting();
