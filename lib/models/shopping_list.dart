@@ -48,6 +48,8 @@ class ShoppingListItem {
     required this.quantity,
     required this.inputMethod,
     required this.createdAt,
+    this.referenceNumber,
+    this.isAdjustment = false,
   });
 
   final String itemId;
@@ -56,6 +58,16 @@ class ShoppingListItem {
   final int quantity;
   final ShoppingItemInputMethod inputMethod;
   final DateTime? createdAt;
+
+  /// The receipt or order number of the scanned document the item came from,
+  /// so scanning the same document again is noticed.
+  final String? referenceNumber;
+
+  /// True for a shipping fee, a voucher or a discount read from a checkout. It
+  /// is not something to buy, so the list shows it apart from the items and
+  /// leaves it out of the item count, but it still counts in the estimate. A
+  /// discount has a negative [price].
+  final bool isAdjustment;
 
   double get total => price * quantity;
 
@@ -73,6 +85,8 @@ class ShoppingListItem {
         data['inputMethod'],
       ),
       createdAt: asFirestoreDate(data['createdAt']),
+      referenceNumber: data['referenceNumber']?.toString(),
+      isAdjustment: data['isAdjustment'] == true,
     );
   }
 
@@ -82,6 +96,8 @@ class ShoppingListItem {
       'price': price,
       'quantity': quantity,
       'inputMethod': inputMethod.storageValue,
+      if (referenceNumber != null) 'referenceNumber': referenceNumber,
+      if (isAdjustment) 'isAdjustment': true,
     };
   }
 
@@ -93,6 +109,8 @@ class ShoppingListItem {
       quantity: quantity ?? this.quantity,
       inputMethod: inputMethod,
       createdAt: createdAt,
+      referenceNumber: referenceNumber,
+      isAdjustment: isAdjustment,
     );
   }
 }

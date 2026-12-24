@@ -9,10 +9,14 @@ import '../models/expense.dart';
 import '../models/shopping_list.dart';
 import '../ocr/ocr_service.dart';
 import '../ocr/receipt_parser.dart';
+import '../ocr/product_code.dart';
 import '../services/budget_service.dart';
 import '../services/budget_summary.dart';
+import '../services/duplicate_guard.dart';
 import '../services/expense_service.dart';
 import '../services/shopping_list_service.dart';
+import '../utils/expense_format.dart' show formatExpenseDate;
+import '../widgets/duplicate_dialogs.dart';
 import '../widgets/ui/ui.dart';
 import 'checkout_review_sheet.dart';
 import 'purchase_check_result_card.dart';
@@ -63,6 +67,11 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
   late final Stream<List<Expense>> _expensesStream;
   late final Stream<List<ShoppingListItem>> _itemsStream;
 
+  // What the screen last showed, kept so a new item can be compared with the
+  // list and with the spending that already counts in the budget.
+  List<ShoppingListItem> _listNow = const [];
+  List<Expense> _countedNow = const [];
+
   @override
   void initState() {
     super.initState();
@@ -96,7 +105,147 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
   Future<void> _addItemManually() async {
     final draft = await showShoppingItemEditor(context: context);
     if (draft == null) return;
-    await _addItem(draft, ShoppingItemInputMethod.manual);
+    await _addUnlessRepeated([draft], ShoppingItemInputMethod.manual);
+  }
+
+  /// Compares [drafts] with the list and with the spending already recorded,
+  /// asks about any repeat, then adds what is left.
+  Future<void> _addUnlessRepeated(
+    List<ShoppingItemDraft> drafts,
+    ShoppingItemInputMethod inputMethod,
+  ) async {
+    if (drafts.isEmpty) return;
+    var kept = await _withoutRepeats(drafts);
+    if (kept == null) return;
+    // Shipping, fees and discounts belong to the items of the same checkout.
+    // When every item was skipped they would be left over on their own.
+    if (!kept.any((draft) => !draft.isAdjustment)) kept = const [];
+    if (kept.isEmpty) {
+      _showMessage('Nothing was added.');
+      return;
+    }
+    for (final draft in kept) {
+      await _addItem(draft, inputMethod);
+    }
+    final added = kept.where((draft) => !draft.isAdjustment).length;
+    if (drafts.length > 1) {
+      _showMessage(
+        '$added ${added == 1 ? 'item' : 'items'} added to the list.',
+      );
+    }
+  }
+
+  /// The drafts that are not repeats. A repeat is something already on the
+  /// list (the same item code, or else the same name) or already recorded as
+  /// an expense in this budget (the same name), which would count twice in the
+  /// estimate or which the student may be buying again without meaning to.
+  /// The price is not compared: the student wants to hear about the same item
+  /// whatever it costs now. The item code, the number on a price tag or label
+  /// or one the student typed, comes first because it names the product
+  /// exactly. Returns null when the student closed the question.
+  Future<List<ShoppingItemDraft>?> _withoutRepeats(
+    List<ShoppingItemDraft> drafts, {
+    String? ignoreId,
+  }) async {
+    // An item being edited is not a repeat of itself.
+    final list = ignoreId == null
+        ? _listNow
+        : _listNow.where((item) => item.itemId != ignoreId).toList();
+    const sameCode = 'on your list with the same item code';
+    const sameItem = 'on your list';
+    final repeats = <ShoppingItemDraft, String>{};
+    for (final draft in drafts) {
+      // Shipping, fees and discounts of a checkout are not items.
+      if (draft.isAdjustment) continue;
+      final withCode = DuplicateGuard.plannedWithCode(
+        code: draft.referenceNumber,
+        items: list,
+      );
+      if (withCode.isNotEmpty) {
+        repeats[draft] = sameCode;
+        continue;
+      }
+      final onList = DuplicateGuard.plannedOnList(
+        name: draft.itemName,
+        items: list,
+        reference: draft.referenceNumber,
+      );
+      if (onList != null) {
+        repeats[draft] = sameItem;
+        continue;
+      }
+      final recorded = DuplicateGuard.plannedRecorded(
+        name: draft.itemName,
+        expenses: _countedNow,
+      );
+      if (recorded != null) {
+        repeats[draft] = 'recorded on ${formatExpenseDate(recorded.dateTime)}';
+      }
+    }
+    if (repeats.isEmpty) return drafts;
+
+    final bool? skip;
+    if (drafts.length == 1) {
+      final draft = drafts.single;
+      final where = repeats[draft]!;
+      final String title;
+      final String message;
+      if (where == sameCode) {
+        final earlier = DuplicateGuard.plannedWithCode(
+          code: draft.referenceNumber,
+          items: list,
+        ).first;
+        title = 'Already on your list';
+        message =
+            'The item code ${draft.referenceNumber} is already on your list '
+            'as "${earlier.itemName}" at ${formatRinggit(earlier.price)}. Is '
+            'this the same item?';
+      } else if (where == sameItem) {
+        final earlier = DuplicateGuard.plannedOnList(
+          name: draft.itemName,
+          items: list,
+          reference: draft.referenceNumber,
+        )!;
+        title = 'Already on your list';
+        message =
+            '"${earlier.itemName}" is already on your list at '
+            '${formatRinggit(earlier.price)}. Is this the same item?';
+      } else {
+        final earlier = DuplicateGuard.plannedRecorded(
+          name: draft.itemName,
+          expenses: _countedNow,
+        )!;
+        title = 'Already recorded';
+        message =
+            '"${earlier.itemName}" was already recorded as an expense on '
+            '${formatExpenseDate(earlier.dateTime)} for '
+            '${formatRinggit(earlier.totalAmount)}, and it counts in your '
+            'budget. Is this the same item?';
+      }
+      skip = await showPlannedRepeatDialog(
+        context,
+        title: title,
+        message: message,
+      );
+    } else {
+      skip = await showPlannedRepeatDialog(
+        context,
+        title: 'Some items are repeated',
+        message:
+            'These are already on your list or recorded as expenses:\n'
+            '${repeats.entries.map((e) => '• ${e.key.itemName} — ${e.value}').join('\n')}'
+            '\n\nSkip them?',
+        skipLabel: 'Skip them',
+        addLabel: 'Add anyway',
+      );
+    }
+    if (skip == null) return null;
+    return skip
+        ? [
+            for (final draft in drafts)
+              if (!repeats.containsKey(draft)) draft,
+          ]
+        : drafts;
   }
 
   Future<void> _addItem(
@@ -110,6 +259,8 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
         price: draft.price,
         quantity: draft.quantity,
         inputMethod: inputMethod,
+        referenceNumber: draft.referenceNumber,
+        isAdjustment: draft.isAdjustment,
       );
     } catch (_) {
       _showMessage(ShoppingMessages.itemNotAdded);
@@ -125,6 +276,20 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     );
     if (draft == null) return;
 
+    // Renaming an item, or giving it another code, can make it a copy of
+    // another planned item or of something already bought.
+    final changed =
+        draft.itemName.trim() != item.itemName ||
+        (draft.referenceNumber ?? '').trim() != (item.referenceNumber ?? '');
+    if (changed) {
+      final kept = await _withoutRepeats([draft], ignoreId: item.itemId);
+      if (kept == null) return;
+      if (kept.isEmpty) {
+        _showMessage('Change not saved.');
+        return;
+      }
+    }
+
     try {
       await _shoppingListService.updateItem(
         studentId: widget.studentId,
@@ -132,6 +297,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
         itemName: draft.itemName,
         price: draft.price,
         quantity: draft.quantity,
+        referenceNumber: draft.referenceNumber,
       );
     } catch (_) {
       _showMessage(ShoppingMessages.itemNotUpdated);
@@ -301,19 +467,39 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
         screenshots: texts.length,
       );
       if (drafts == null) return;
-      for (final draft in drafts) {
-        await _addItem(draft, ShoppingItemInputMethod.image);
-      }
-      if (drafts.isNotEmpty) {
-        _showMessage(
-          '${drafts.length} ${drafts.length == 1 ? 'item' : 'items'} added '
-          'to the list.',
-        );
-      }
+      await _addUnlessRepeated(drafts, ShoppingItemInputMethod.image);
       return;
     }
 
+    // A price tag or product label often carries a barcode or item code,
+    // which names the product exactly.
+    // The bars are decoded first; the digits printed under them, or a
+    // labelled code, are read from the text when the bars cannot be decoded.
+    String? code;
+    final reader = ocrService is BarcodeReader
+        ? ocrService as BarcodeReader
+        : null;
+    if (reader != null) {
+      for (final path in readPaths) {
+        for (final value in await reader.readBarcodes(path)) {
+          if (DuplicateGuard.isUsableReference(value)) {
+            code = value;
+            break;
+          }
+        }
+        if (code != null) break;
+      }
+    }
+    if (code == null) {
+      for (final lines in texts) {
+        code = findProductCode(lines);
+        if (code != null) break;
+      }
+    }
+    if (!mounted) return;
+
     await _addSingleScannedItem(
+      itemCode: code,
       texts.isEmpty
           ? null
           : parseSingleItemFromLines(
@@ -329,12 +515,21 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
 
   /// A price tag, a product label, or a checkout screenshot without item
   /// lines (only the total): one item pre-fills the add form.
-  Future<void> _addSingleScannedItem(ScannedItem? scanned) async {
+  Future<void> _addSingleScannedItem(
+    ScannedItem? scanned, {
+    String? itemCode,
+  }) async {
     if (scanned == null || scanned.price == null) {
       // Nothing usable was read, so the student continues with manual entry.
       _showMessage(ShoppingMessages.priceNotDetected);
     }
     if (!mounted) return;
+
+    // With several items on the page the code may belong to any of them, so
+    // it is only used when there was one.
+    final code = scanned != null && scanned.alternatives.length >= 2
+        ? null
+        : itemCode;
 
     // More than one item was found: the student chooses one. They are never
     // added together automatically.
@@ -369,14 +564,15 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
       initialName: scanned?.itemName,
       initialPrice: scanned?.price,
       initialQuantity: scanned?.quantity,
+      initialReference: code,
       scanNotice: scanned == null
           ? null
           : _scanNotice(scanned.itemName, scanned.price),
     );
     if (draft == null) return;
 
-    await _addItem(
-      draft,
+    await _addUnlessRepeated(
+      [draft],
       scanned == null
           ? ShoppingItemInputMethod.manual
           : ShoppingItemInputMethod.image,
@@ -402,6 +598,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
       stream: _itemsStream,
       builder: (context, itemsSnapshot) {
         final items = itemsSnapshot.data ?? const <ShoppingListItem>[];
+        _listNow = items;
 
         if (itemsSnapshot.hasError) {
           return _page(
@@ -488,6 +685,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
               activeBudgetId: settingsSnapshot.data?.activeBudgetId,
             );
             if (budget == null) {
+              _countedNow = const [];
               return _page(
                 items: items,
                 hero: FadeSlideIn(
@@ -503,6 +701,11 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
               builder: (context, expenseSnapshot) {
                 if (expenseSnapshot.hasError) return failed();
                 if (!expenseSnapshot.hasData || !itemsLoaded) return loading();
+
+                _countedNow = BudgetSummary.expensesInPeriod(
+                  budget,
+                  expenseSnapshot.data!,
+                ).toList();
 
                 // Same spending figure as the dashboard and the Budget page.
                 final totalSpent = BudgetSummary.of(
@@ -560,6 +763,10 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     required bool itemsLoaded,
   }) {
     final total = items.fold<double>(0, (sum, item) => sum + item.total);
+    // Shipping, fees and discounts are part of the calculation, not things to
+    // buy, so they sit under the items and are not counted or numbered.
+    final planned = items.where((item) => !item.isAdjustment).toList();
+    final adjustments = items.where((item) => item.isAdjustment).toList();
 
     return SliverToBoxAdapter(
       child: Column(
@@ -570,7 +777,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
             trailing: items.isEmpty
                 ? null
                 : Text(
-                    '${items.length} ${items.length == 1 ? 'item' : 'items'}'
+                    '${planned.length} ${planned.length == 1 ? 'item' : 'items'}'
                     '  ·  ${formatRinggit(total)}',
                     style: TextStyle(
                       color: AppColors.muted,
@@ -613,18 +820,27 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                   type: MaterialType.transparency,
                   child: Column(
                     children: [
-                      for (var index = 0; index < items.length; index++) ...[
+                      for (var index = 0; index < planned.length; index++) ...[
                         if (index > 0) const Divider(indent: 66, endIndent: 16),
                         FadeSlideIn(
-                          key: ValueKey(items[index].itemId),
+                          key: ValueKey(planned[index].itemId),
                           delay: FadeSlideIn.stagger(index),
                           offset: const Offset(18, 0),
                           child: _ShoppingItemRow(
                             position: index + 1,
-                            item: items[index],
-                            onEdit: () => _updateItem(items[index]),
-                            onDelete: () => _deleteItem(items[index]),
+                            item: planned[index],
+                            onEdit: () => _updateItem(planned[index]),
+                            onDelete: () => _deleteItem(planned[index]),
                           ),
+                        ),
+                      ],
+                      for (final adjustment in adjustments) ...[
+                        if (planned.isNotEmpty)
+                          const Divider(indent: 16, endIndent: 16),
+                        _AdjustmentRow(
+                          key: ValueKey('adjustment-${adjustment.itemId}'),
+                          item: adjustment,
+                          onDelete: () => _deleteItem(adjustment),
                         ),
                       ],
                     ],
@@ -834,6 +1050,103 @@ class _ShoppingItemRow extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shipping, fees or a discount read from a checkout. It is in the
+/// calculation but is not an item, so it has no number and no edit form; a
+/// swipe to the left removes it.
+class _AdjustmentRow extends StatelessWidget {
+  const _AdjustmentRow({super.key, required this.item, required this.onDelete});
+
+  final ShoppingListItem item;
+  final Future<void> Function() onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduction = item.total < 0;
+    return Dismissible(
+      key: ValueKey('swipe-${item.itemId}'),
+      direction: DismissDirection.endToStart,
+      background: const DecoratedBox(
+        decoration: BoxDecoration(gradient: AppGradients.danger),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 22),
+            child: Icon(Icons.delete_outline_rounded, color: Colors.white),
+          ),
+        ),
+      ),
+      confirmDismiss: (_) async {
+        HapticFeedback.mediumImpact();
+        await onDelete();
+        return false;
+      },
+      child: Material(
+        color: AppColors.isDark ? const Color(0xFF181A35) : AppColors.surface,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceAlt,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  reduction
+                      ? Icons.local_offer_outlined
+                      : Icons.local_shipping_outlined,
+                  size: 19,
+                  color: AppColors.primaryDeep,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.itemName,
+                      style: TextStyle(
+                        color: AppColors.ink,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Not an item. Added to the total only.',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                reduction
+                    ? '-${formatRinggit(-item.total)}'
+                    : formatRinggit(item.total),
+                style: TextStyle(
+                  color: AppColors.ink,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ],
           ),
         ),
       ),

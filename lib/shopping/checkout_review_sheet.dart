@@ -9,8 +9,9 @@ import 'shopping_item_editor.dart';
 /// go (UCD021 optional image input).
 ///
 /// When the screenshots also show the amount to pay, the difference between
-/// it and the items (shipping, fees) is offered as one more line, so the list
-/// adds up to what the checkout will charge.
+/// it and the items (shipping and fees, or vouchers and discounts) is offered
+/// as one more line, so the list adds up to what the checkout will charge. That
+/// line is an adjustment: it goes into the calculation and is not an item.
 ///
 /// Returns the lines to add, or null when the student cancels.
 Future<List<ShoppingItemDraft>?> showCheckoutReviewSheet({
@@ -28,6 +29,9 @@ Future<List<ShoppingItemDraft>?> showCheckoutReviewSheet({
 
 /// The name given to the shipping and fees line.
 const String kCheckoutFeesName = 'Shipping and fees';
+
+/// The name given to the line for vouchers and discounts.
+const String kCheckoutDiscountName = 'Vouchers and discounts';
 
 class _Line {
   _Line({
@@ -66,16 +70,17 @@ class _CheckoutReviewSheetState extends State<_CheckoutReviewSheet> {
       ),
   ];
 
-  /// The checkout total minus the items, when it is more: shipping and fees.
+  /// The checkout total minus the items: shipping and fees when it is more,
+  /// vouchers and discounts when it is less.
   late final _Line? _fees = _feesLine();
 
   _Line? _feesLine() {
     final total = widget.result.totalPayable;
     if (total == null) return null;
     final difference = total - widget.result.itemsTotal;
-    if (difference < 0.01) return null;
+    if (difference.abs() < 0.01) return null;
     return _Line(
-      name: kCheckoutFeesName,
+      name: difference > 0 ? kCheckoutFeesName : kCheckoutDiscountName,
       price: double.parse(difference.toStringAsFixed(2)),
       quantity: 1,
       isFees: true,
@@ -89,6 +94,12 @@ class _CheckoutReviewSheetState extends State<_CheckoutReviewSheet> {
   double get _chosenTotal => _chosen.fold(0.0, (sum, line) => sum + line.total);
 
   Future<void> _edit(_Line line) async {
+    // Shipping, fees and discounts are worked out from the checkout, so they
+    // are only ticked or unticked.
+    if (line.isFees) {
+      setState(() => line.selected = !line.selected);
+      return;
+    }
     final draft = await showShoppingItemEditor(
       context: context,
       initialName: line.name,
@@ -111,7 +122,7 @@ class _CheckoutReviewSheetState extends State<_CheckoutReviewSheet> {
 
   Future<void> _submit() async {
     // A ticked line still needs a name and a price; ask for them first.
-    for (final line in _chosen) {
+    for (final line in _chosen.where((line) => !line.isFees)) {
       if (line.name.trim().isEmpty || line.price <= 0) {
         await _edit(line);
         if (!mounted) return;
@@ -125,6 +136,7 @@ class _CheckoutReviewSheetState extends State<_CheckoutReviewSheet> {
           itemName: line.name.trim(),
           price: line.price,
           quantity: line.quantity,
+          isAdjustment: line.isFees,
         ),
     ]);
   }
@@ -132,11 +144,9 @@ class _CheckoutReviewSheetState extends State<_CheckoutReviewSheet> {
   @override
   Widget build(BuildContext context) {
     final total = widget.result.totalPayable;
-    final count = _chosen.length;
+    // Shipping, fees and discounts are not counted as items.
+    final count = _chosen.where((line) => !line.isFees).length;
     final matches = total != null && (total - _chosenTotal).abs() < 0.01;
-    final discount = total != null && total < widget.result.itemsTotal - 0.009
-        ? widget.result.itemsTotal - total
-        : null;
 
     return SafeArea(
       child: ConstrainedBox(
@@ -181,15 +191,6 @@ class _CheckoutReviewSheetState extends State<_CheckoutReviewSheet> {
                           'No amount to pay was found. Choose the screenshot '
                           'of the payment details together with the items '
                           'to include shipping and fees.',
-                    )
-                  else if (discount != null)
-                    InfoBanner(
-                      icon: Icons.local_offer_outlined,
-                      message:
-                          'Discounts make the checkout RM '
-                          '${discount.toStringAsFixed(2)} cheaper than the '
-                          'items. Tap an item to change its price if you want '
-                          'the list to match.',
                     ),
                 ],
               ),
@@ -272,7 +273,9 @@ class _LineTile extends StatelessWidget {
                     children: [
                       if (line.isFees) ...[
                         Icon(
-                          Icons.local_shipping_outlined,
+                          line.total < 0
+                              ? Icons.local_offer_outlined
+                              : Icons.local_shipping_outlined,
                           size: 16,
                           color: AppColors.primaryDeep,
                         ),
@@ -302,7 +305,7 @@ class _LineTile extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     line.isFees
-                        ? 'Checkout total minus the items'
+                        ? 'Not an item. Added to the total only.'
                         : 'RM ${line.price.toStringAsFixed(2)} x ${line.quantity}',
                     style: TextStyle(fontSize: 12.5, color: AppColors.muted),
                   ),
@@ -311,7 +314,9 @@ class _LineTile extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Text(
-              'RM ${line.total.toStringAsFixed(2)}',
+              line.total < 0
+                  ? '-RM ${(-line.total).toStringAsFixed(2)}'
+                  : 'RM ${line.total.toStringAsFixed(2)}',
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 14.5,

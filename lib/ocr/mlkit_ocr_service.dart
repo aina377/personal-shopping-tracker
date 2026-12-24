@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'dart:math';
 
+import 'package:google_mlkit_barcode_scanning/google_mlkit_barcode_scanning.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import 'ocr_service.dart';
@@ -12,12 +13,51 @@ import 'receipt_parser.dart';
 ///
 /// The picked image is handed to ML Kit as an [InputImage] built from its file
 /// path. Receipt photos are stored separately in Firestore after review.
-class MlKitOcrService implements OcrService, PrintedPriceReader {
+class MlKitOcrService implements OcrService, PrintedPriceReader, BarcodeReader {
   MlKitOcrService({TextRecognizer? recognizer})
     : _recognizer =
           recognizer ?? TextRecognizer(script: TextRecognitionScript.latin);
 
   final TextRecognizer _recognizer;
+
+  /// Created on first use: only a price tag or label needs it.
+  BarcodeScanner? _barcodeScanner;
+
+  /// The product barcode formats. QR codes (links, Wi-Fi, contacts) are not
+  /// product codes.
+  static const List<BarcodeFormat> _productFormats = [
+    BarcodeFormat.ean13,
+    BarcodeFormat.ean8,
+    BarcodeFormat.upca,
+    BarcodeFormat.upce,
+    BarcodeFormat.code128,
+    BarcodeFormat.code39,
+    BarcodeFormat.code93,
+    BarcodeFormat.itf,
+    BarcodeFormat.codabar,
+  ];
+
+  @override
+  Future<List<String>> readBarcodes(String imagePath) async {
+    if (_isDisposed || !await File(imagePath).exists()) return const [];
+    try {
+      final scanner = _barcodeScanner ??= BarcodeScanner(
+        formats: _productFormats,
+      );
+      final found = await scanner.processImage(
+        InputImage.fromFilePath(imagePath),
+      );
+      return [
+        for (final barcode in found)
+          if ((barcode.rawValue ?? '').trim().isNotEmpty)
+            barcode.rawValue!.trim(),
+      ];
+    } catch (_) {
+      // No barcode reading is never a reason to fail the scan.
+      return const [];
+    }
+  }
+
   bool _isDisposed = false;
   final Map<String, double?> _prominentPrices = <String, double?>{};
 
@@ -62,6 +102,7 @@ class MlKitOcrService implements OcrService, PrintedPriceReader {
   Future<void> dispose() async {
     if (_isDisposed) return;
     _isDisposed = true;
+    await _barcodeScanner?.close();
     await _recognizer.close();
   }
 

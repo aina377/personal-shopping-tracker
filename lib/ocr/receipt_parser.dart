@@ -7,6 +7,7 @@ library;
 
 import 'category_keywords.dart';
 import 'ocr_service.dart';
+import 'reference_number.dart';
 
 /// Turns the recognised receipt [lines] into reviewable items plus the receipt
 /// date, when one could be detected.
@@ -52,10 +53,15 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
   // (payment, wallet, tax summary, member details) is never an item.
   var reachedTotals = false;
   var nameContinuesBelow = false;
+  // A quantity the scanner read on a line of its own ("3 *") between an item
+  // name and its prices.
+  int? pendingQuantity;
 
   for (final line in normalised) {
     final continuesName = nameContinuesBelow;
     nameContinuesBelow = false;
+    final lonelyQuantity = pendingQuantity;
+    pendingQuantity = null;
 
     if (_isDateOrTimeLine(line)) {
       pendingName = null;
@@ -106,6 +112,11 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
 
     final match = _trailingAmount.firstMatch(line);
     if (match == null) {
+      final quantityLine = _quantityAlone.firstMatch(line);
+      if (quantityLine != null && pendingName != null) {
+        pendingQuantity = int.parse(quantityLine.group(1)!);
+        continue;
+      }
       final candidate = _cleanItemName(line);
 
       if (continuesName && _isPlausibleName(candidate)) {
@@ -147,8 +158,12 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
       continue;
     }
 
+    var beforeAmount = line.substring(0, match.start);
+    if (lonelyQuantity != null && _onlyAmounts.hasMatch(beforeAmount)) {
+      beforeAmount = '$lonelyQuantity x $beforeAmount';
+    }
     final columns = _readPriceColumns(
-      line.substring(0, match.start),
+      beforeAmount,
       lineAmount: price,
       hasQuantityColumn: hasQuantityColumn,
     );
@@ -214,6 +229,7 @@ ReceiptScanResult parseReceiptLines(List<String> lines) {
     purchaseDateHasTime: purchaseDate?.hasTime ?? false,
     adjustments: List<ReceiptAdjustment>.unmodifiable([...settled, ?unread]),
     totalPaid: totalPaid,
+    referenceNumber: findReferenceNumber(lines),
   );
 }
 
@@ -562,6 +578,19 @@ bool _isQuantityHeader(String line) {
   ].any((word) => _containsWholeWord(lower, word));
 }
 
+/// "3 * 1.70" or "3 x 1.70 0.00" at the end of a row: the quantity, a mark the
+/// scanner reads as almost anything, the unit price and an optional discount.
+/// It only counts when quantity x unit price equals the amount of the row.
+final RegExp _quantityRow = RegExp(
+  r'(?:^|\s)(\d{1,3})(?:\s*[^\d\s.,]{1,2})?\s+(\d+[.,]\d{2})(?:\s+(\d+[.,]\d{2}))?\s*$',
+);
+
+/// A quantity on a line of its own: "3", "3 *" or "3 x".
+final RegExp _quantityAlone = RegExp(r'^(\d{1,3})\s*[^\d\s.,]{0,2}$');
+
+/// Amounts and nothing else: "1.70 0.00".
+final RegExp _onlyAmounts = RegExp(r'^\s*(?:\d+[.,]\d{2}\s*)+$');
+
 final RegExp _unitPriceAndQuantity = RegExp(
   r'\s+(\d+[.,]\d{2})\s+(\d{1,3})\s*$',
 );
@@ -580,6 +609,26 @@ final RegExp _quantityOnly = RegExp(r'\s+(\d{1,3})\s*$');
   required double lineAmount,
   required bool hasQuantityColumn,
 }) {
+  // "3 * 1.70 0.00 5.10": quantity, unit price, discount, then the amount.
+  final row = _quantityRow.firstMatch(text);
+  if (row != null) {
+    final quantity = int.parse(row.group(1)!);
+    final unit = parseAmount(row.group(2)!);
+    final discount = row.group(3) == null ? 0.0 : parseAmount(row.group(3)!);
+    if (unit != null &&
+        discount != null &&
+        unit > 0 &&
+        quantity >= 1 &&
+        discount.abs() < 0.005 &&
+        (unit * quantity - lineAmount).abs() < 0.015) {
+      return (
+        name: text.substring(0, row.start),
+        unitPrice: unit,
+        quantity: quantity,
+      );
+    }
+  }
+
   final both = _unitPriceAndQuantity.firstMatch(text);
   if (both != null) {
     final unit = parseAmount(both.group(1)!);

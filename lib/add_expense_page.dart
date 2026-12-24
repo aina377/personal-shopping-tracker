@@ -9,14 +9,20 @@ import 'models/app_category.dart';
 import 'models/category_catalogue.dart';
 import 'fixed_expense_form.dart';
 import 'models/expense.dart';
+import 'models/fixed_expense.dart';
 import 'ocr/receipt_scan_page.dart';
 import 'services/budget_alert_service.dart';
+import 'models/category_memory.dart';
+import 'services/category_memory_loader.dart';
 import 'services/category_service.dart';
+import 'services/duplicate_guard.dart';
 import 'services/expense_service.dart';
+import 'services/fixed_expense_service.dart';
 import 'services/receipt_image.dart';
 import 'services/receipt_service.dart';
 import 'utils/expense_format.dart' show formatClock12;
 import 'widgets/category_badge.dart';
+import 'widgets/duplicate_dialogs.dart';
 import 'widgets/purchase_date_time_field.dart';
 import 'widgets/quantity_stepper.dart';
 import 'widgets/receipt_photo_card.dart';
@@ -66,6 +72,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
   final _priceController = TextEditingController();
   final _quantityController = TextEditingController(text: '1');
   final _noteController = TextEditingController();
+  final _referenceController = TextEditingController();
   // Created on first use, so the form can be opened without Firebase in
   // widget tests.
   late final _expenseService = ExpenseService();
@@ -124,6 +131,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
     _priceController.dispose();
     _quantityController.dispose();
     _noteController.dispose();
+    _referenceController.dispose();
     super.dispose();
   }
 
@@ -140,6 +148,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
         : null;
 
     unawaited(_loadCategories());
+    if (expense == null) unawaited(_learnFromHistory());
 
     // The live preview in the hero follows the price and the quantity.
     _priceController.addListener(_refreshPreview);
@@ -157,6 +166,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
     _priceController.text = expense.price.toStringAsFixed(2);
     _quantityController.text = expense.quantity.toString();
     _noteController.text = expense.note;
+    _referenceController.text = expense.referenceNumber ?? '';
   }
 
   void _refreshPreview() {
@@ -198,6 +208,17 @@ class _AddExpensePageState extends State<AddExpensePage> {
     if (widget.existingExpense == null) _suggestCategory();
   }
 
+  /// What the student chose before, so a name the table does not know still
+  /// gets the category it had last time.
+  CategoryMemory _memory = CategoryMemory.empty;
+
+  Future<void> _learnFromHistory() async {
+    final memory = await loadCategoryMemory(widget.studentId);
+    if (!mounted) return;
+    _memory = memory;
+    _suggestCategory();
+  }
+
   /// Pre-selects a category from the item name, using the same keyword
   /// matching as Scan Receipt. It only fills an empty or suggested choice; a
   /// category the student picked is never overwritten.
@@ -205,7 +226,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
     if (_categoryChosenManually) return;
 
     // Covers every category the administrator manages, not only the defaults.
-    final suggestion = _catalogue.suggest(_itemNameController.text);
+    final suggestion = _catalogue.suggest(
+      _itemNameController.text,
+      memory: _memory,
+    );
 
     if (suggestion == _selectedCategory &&
         _categorySuggested == (suggestion != null)) {
@@ -306,6 +330,138 @@ class _AddExpensePageState extends State<AddExpensePage> {
     });
   }
 
+  /// Asks the student about anything the new expense seems to repeat, in this
+  /// order: the same document, a bill the app already records for a fixed
+  /// expense, then the same purchase typed twice. Returns true when saving
+  /// should go on. When a check ends the whole attempt (nothing to add), the
+  /// form closes itself after saying so.
+  Future<bool> _passesDuplicateChecks({
+    required String name,
+    required Category category,
+    required double total,
+    required DateTime day,
+    required String reference,
+    required Expense? existing,
+  }) async {
+    final List<Expense> expenses;
+    final List<FixedExpense> fixedExpenses;
+    try {
+      expenses = await _expenseService.fetchStudentExpenses(widget.studentId);
+      fixedExpenses = existing == null
+          ? await FixedExpenseService().fetchStudentFixedExpenses(
+              widget.studentId,
+            )
+          : const <FixedExpense>[];
+    } catch (_) {
+      // Without the lists nothing can be compared. The expense is saved: a
+      // possible duplicate is better than a student who cannot save.
+      return true;
+    }
+    if (!mounted) return false;
+
+    // The number on the document comes first: it says more than a name does.
+    final sameNumber = DuplicateGuard.sameNumberByHand(
+      reference: reference,
+      name: name,
+      expenses: expenses,
+      ignoreId: existing?.id,
+    );
+    if (sameNumber.isNotEmpty) {
+      final sameTotal = (Expense.totalOf(sameNumber) - total).abs() < 0.005;
+      final skip = await showSameReceiptDialog(
+        context,
+        sameNumber,
+        reference: reference,
+        sameTotal: sameTotal,
+        editing: existing != null,
+      );
+      if (!mounted || skip == null) return false;
+      if (skip) {
+        if (existing != null) {
+          showAppMessage(context, 'Change not saved.');
+          return false;
+        }
+        showAppMessage(context, 'Not added.');
+        Navigator.pop(context);
+        return false;
+      }
+    }
+    if (existing != null) {
+      // An edit can turn this expense into a copy of another one. A payment
+      // the app records for a fixed expense is not compared.
+      if (existing.source == ExpenseSource.fixed) return true;
+      final same = DuplicateGuard.lookalike(
+        name: name,
+        total: total,
+        day: day,
+        expenses: expenses,
+        ignoreId: existing.id,
+        reference: reference,
+      );
+      if (same == null) return true;
+      final skip = await showPossibleDuplicateDialog(
+        context,
+        same,
+        editing: true,
+      );
+      if (!mounted || skip == null) return false;
+      if (skip) {
+        showAppMessage(context, 'Change not saved.');
+        return false;
+      }
+      return true;
+    }
+
+    final fixedMatch = DuplicateGuard.fixedMatchForExpense(
+      name: name,
+      categoryId: category.categoryId,
+      categoryName: category.categoryName,
+      total: total,
+      day: day,
+      fixedExpenses: fixedExpenses,
+      expenses: expenses,
+    );
+    if (fixedMatch != null) {
+      final outcome = await resolveFixedMatch(
+        context,
+        match: fixedMatch,
+        amount: total,
+        expenseService: _expenseService,
+        referenceNumber: reference,
+      );
+      if (!mounted) return false;
+      switch (outcome) {
+        case FixedMatchOutcome.back:
+          return false;
+        case FixedMatchOutcome.handled:
+          showAppMessage(context, 'Not added. It is already recorded.');
+          Navigator.pop(context);
+          return false;
+        case FixedMatchOutcome.addAnyway:
+          break;
+      }
+    }
+
+    final lookalike = DuplicateGuard.lookalike(
+      name: name,
+      total: total,
+      day: day,
+      expenses: expenses,
+      reference: reference,
+    );
+    if (lookalike != null) {
+      final skip = await showPossibleDuplicateDialog(context, lookalike);
+      if (!mounted || skip == null) return false;
+      if (skip) {
+        showAppMessage(context, 'Not added.');
+        Navigator.pop(context);
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   Future<void> _saveExpense() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -337,6 +493,32 @@ class _AddExpensePageState extends State<AddExpensePage> {
     }
     final category =
         _catalogue.find(categoryId: _selectedCategory) ?? Category.unknown;
+    final reference = _referenceController.text.trim();
+
+    // Nothing is saved before the student has been asked about anything that
+    // looks like a duplicate. An edit is only checked when something that
+    // makes a duplicate changed, so an old copy never blocks a new note.
+    final changed =
+        existingExpense != null &&
+        (reference != (existingExpense.referenceNumber ?? '') ||
+            itemName != existingExpense.itemName ||
+            (price * quantity - existingExpense.totalAmount).abs() >= 0.005 ||
+            DateTime(purchaseDate.year, purchaseDate.month, purchaseDate.day) !=
+                existingExpense.purchaseDay);
+    if (existingExpense == null || changed) {
+      final proceed = await _passesDuplicateChecks(
+        name: itemName,
+        category: category,
+        total: price * quantity,
+        day: purchaseDate,
+        reference: reference,
+        existing: existingExpense,
+      );
+      if (!proceed) {
+        if (mounted) setState(() => _isSaving = false);
+        return;
+      }
+    }
 
     // A newly attached photo is stored first, so the expense can point at it.
     String? newReceiptId;
@@ -376,6 +558,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
               dateTime: purchaseDate,
               hasTime: hasTime,
               receiptId: receiptId,
+              referenceNumber: reference,
             )
           : existingExpense.id;
       if (existingExpense != null) {
@@ -389,6 +572,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
           dateTime: purchaseDate,
           hasTime: hasTime,
           receiptId: receiptId,
+          referenceNumber: reference,
         );
       }
 
@@ -689,6 +873,26 @@ class _AddExpensePageState extends State<AddExpensePage> {
                   ),
                 ),
                 const SizedBox(height: 24),
+                const GroupLabel(
+                  'Receipt or reference number',
+                  trailing: _OptionalTag(),
+                ),
+                const SizedBox(height: 10),
+                SoftCard(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  child: TextFormField(
+                    controller: _referenceController,
+                    enabled: !_isSaving,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: InputDecoration(
+                      hintText: 'e.g. invoice or order number',
+                      helperText: 'Stops the same document being saved twice.',
+                      prefixIcon: const Icon(Icons.tag_rounded),
+                      fillColor: AppColors.surfaceAlt,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
                 const GroupLabel('Note', trailing: _OptionalTag()),
                 const SizedBox(height: 10),
                 SoftCard(
@@ -920,8 +1124,6 @@ class _LivePreview extends StatelessWidget {
                     children: [
                       Text(
                         (categoryName ?? 'No category yet').toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: categoryName == null
                               ? Colors.white.withValues(alpha: 0.5)
@@ -934,8 +1136,6 @@ class _LivePreview extends StatelessWidget {
                       const SizedBox(height: 3),
                       Text(
                         itemName.isEmpty ? 'Your item' : itemName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: Colors.white.withValues(
                             alpha: itemName.isEmpty ? 0.45 : 1,
@@ -999,8 +1199,6 @@ class _LivePreview extends StatelessWidget {
                         validPrice && quantity > 1
                             ? 'RM ${price.toStringAsFixed(2)} × $quantity'
                             : _when,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.72),
                           fontSize: 12.5,

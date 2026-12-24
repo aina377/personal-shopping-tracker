@@ -4,14 +4,20 @@ import 'package:flutter/material.dart';
 
 import 'models/app_category.dart';
 import 'models/category_catalogue.dart';
+import 'models/expense.dart';
 import 'models/fixed_expense.dart';
 import 'services/budget_alert_service.dart';
 import 'services/budget_summary.dart' show formatRinggit;
+import 'models/category_memory.dart';
+import 'services/category_memory_loader.dart';
 import 'services/category_service.dart';
+import 'services/duplicate_guard.dart';
+import 'services/expense_service.dart';
 import 'services/fixed_expense_service.dart';
 import 'utils/expense_format.dart' show formatExpenseDate;
 import 'widgets/budget_minimum_ui.dart';
 import 'widgets/category_badge.dart';
+import 'widgets/duplicate_dialogs.dart';
 import 'widgets/ui/ui.dart';
 
 /// The two kinds of record the Add Expense screen can create.
@@ -74,6 +80,10 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
   DateTime? _startDate;
   DateTime? _endDate;
 
+  /// A commitment with no end date: for life, or the student cannot say when
+  /// it ends.
+  bool _noEnd = false;
+
   /// Shown under the end date after a failed save attempt, because a date
   /// field is not a text field with a validator of its own.
   bool _showDateErrors = false;
@@ -90,6 +100,7 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
     super.initState();
     final existing = widget.existing;
     unawaited(_loadCategories());
+    if (existing == null) unawaited(_learnFromHistory());
 
     _nameController.addListener(_onNameChanged);
     _amountController.addListener(_refresh);
@@ -101,6 +112,7 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
     _frequency = existing.frequency;
     _startDate = existing.startDate;
     _endDate = existing.endDate;
+    _noEnd = existing.endDate == null;
   }
 
   @override
@@ -145,12 +157,24 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
     });
   }
 
+  CategoryMemory _memory = CategoryMemory.empty;
+
+  Future<void> _learnFromHistory() async {
+    final memory = await loadCategoryMemory(widget.studentId);
+    if (!mounted) return;
+    _memory = memory;
+    _onNameChanged();
+  }
+
   void _onNameChanged() {
     if (_categoryChosenManually) {
       _refresh();
       return;
     }
-    final suggestion = _catalogue.suggest(_nameController.text);
+    final suggestion = _catalogue.suggest(
+      _nameController.text,
+      memory: _memory,
+    );
     setState(() {
       _selectedCategory = suggestion;
       _categorySuggested = suggestion != null;
@@ -166,7 +190,7 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
   int get _paymentCount {
     final start = _startDate;
     final end = _endDate;
-    if (start == null || end == null || end.isBefore(start)) return 0;
+    if (_noEnd || start == null || end == null || end.isBefore(start)) return 0;
 
     final preview = FixedExpense(
       id: '',
@@ -225,7 +249,7 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
   }
 
   String? get _endError {
-    if (!_showDateErrors) return null;
+    if (!_showDateErrors || _noEnd) return null;
     final end = _endDate;
     if (end == null) return 'Please choose the end date';
     final start = _startDate;
@@ -233,6 +257,129 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
       return 'The end date cannot be before the start date';
     }
     return null;
+  }
+
+  /// A fixed expense with the same name and overlapping dates would record the
+  /// same bill twice. Asks the student, who can go back, drop the new one or
+  /// keep both. Returns true when saving should go on.
+  Future<bool> _resolveFixedDuplicate({
+    required String name,
+    required double amount,
+    required DateTime start,
+    required DateTime? end,
+    String? ignoreId,
+  }) async {
+    final FixedExpense? match;
+    try {
+      final others = await _service.fetchStudentFixedExpenses(widget.studentId);
+      match = DuplicateGuard.sameFixedCommitment(
+        name: name,
+        startDate: start,
+        endDate: end,
+        fixedExpenses: others,
+        ignoreId: ignoreId,
+      );
+    } catch (_) {
+      // Without the list nothing can be compared; saving must still work.
+      return true;
+    }
+    if (match == null || !mounted) return true;
+
+    final editing = ignoreId != null;
+    final drop = await showSameFixedDialog(
+      context,
+      match,
+      amount: amount,
+      editing: editing,
+    );
+    if (drop == null || !mounted) return false;
+    if (drop) {
+      if (editing) {
+        // The form stays open so the dates or the name can be corrected.
+        showAppMessage(context, 'Change not saved.');
+        return false;
+      }
+      showAppMessage(context, 'Not added.');
+      Navigator.pop(context);
+      return false;
+    }
+    return true;
+  }
+
+  /// A new fixed expense records its payments by itself, so an Additional
+  /// expense that already covers one of them would be counted twice. The
+  /// student chooses: turn it into the fixed expense, keep both, or go back.
+  /// Returns true when saving should go on.
+  Future<bool> _resolveAdditionalDuplicate({
+    required Category category,
+    required double amount,
+    required DateTime start,
+    required DateTime? end,
+  }) async {
+    final Expense? match;
+    final ExpenseService expenseService;
+    try {
+      expenseService = ExpenseService();
+      final expenses = await expenseService.fetchStudentExpenses(
+        widget.studentId,
+      );
+      match = DuplicateGuard.expenseMatchForFixed(
+        categoryId: category.categoryId,
+        categoryName: category.categoryName,
+        amount: amount,
+        frequency: _frequency,
+        startDate: start,
+        endDate: end,
+        today: _today,
+        expenses: expenses,
+      );
+    } catch (_) {
+      // Without the list nothing can be compared; saving must still work.
+      return true;
+    }
+    if (match == null || !mounted) return true;
+
+    final replace = await showAlreadyRecordedDialog(context, match);
+    if (replace == null) return false;
+    if (replace) await expenseService.deleteExpense(match);
+    return true;
+  }
+
+  /// Deleting from the edit form, for a student who meets a duplicate while
+  /// editing and would rather remove this commitment than change it.
+  Future<void> _delete() async {
+    final existing = widget.existing;
+    if (existing == null || _isSaving) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        icon: Icons.delete_outline_rounded,
+        danger: true,
+        title: 'Delete fixed expense?',
+        message:
+            'No more payments of "${existing.name}" will be recorded. The '
+            'payments already recorded stay in your expenses.',
+        confirmLabel: 'Delete',
+        onConfirm: () => Navigator.pop(context, true),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isSaving = true);
+    try {
+      await _service.deleteFixedExpense(existing);
+      if (!mounted) return;
+      showAppMessage(context, 'Fixed expense deleted.');
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      showAppMessage(
+        context,
+        'Unable to delete the fixed expense.\n$error',
+        isError: true,
+      );
+    }
   }
 
   Future<void> _save() async {
@@ -247,11 +394,31 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
     final name = _nameController.text.trim();
     final amount = double.parse(_amountController.text.trim());
     final start = _startDate!;
-    final end = _endDate!;
+    final end = _noEnd ? null : _endDate!;
     final existing = widget.existing;
 
     try {
       if (existing == null) {
+        final sameBill = await _resolveFixedDuplicate(
+          name: name,
+          amount: amount,
+          start: start,
+          end: end,
+        );
+        if (!sameBill) {
+          if (mounted) setState(() => _isSaving = false);
+          return;
+        }
+        final proceed = await _resolveAdditionalDuplicate(
+          category: category,
+          amount: amount,
+          start: start,
+          end: end,
+        );
+        if (!proceed) {
+          if (mounted) setState(() => _isSaving = false);
+          return;
+        }
         await _service.createFixedExpense(
           studentId: widget.studentId,
           category: category,
@@ -262,6 +429,24 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
           endDate: end,
         );
       } else {
+        // Only a new name or new dates can make it overlap another one.
+        final overlapCanChange =
+            name != existing.name ||
+            start != existing.startDate ||
+            end != existing.endDate;
+        if (overlapCanChange) {
+          final fine = await _resolveFixedDuplicate(
+            name: name,
+            amount: amount,
+            start: start,
+            end: end,
+            ignoreId: existing.id,
+          );
+          if (!fine) {
+            if (mounted) setState(() => _isSaving = false);
+            return;
+          }
+        }
         await _service.updateFixedExpense(
           existing: existing,
           category: category,
@@ -336,6 +521,7 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
             amount: _amount,
             frequency: _frequency,
             payments: _paymentCount,
+            openEnded: _noEnd,
           ),
         ],
       ),
@@ -451,12 +637,27 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
                         ),
                       const SizedBox(height: 18),
                       const _FieldLabel('End date'),
-                      _DateField(
-                        value: _endDate,
-                        placeholder: 'Select a date',
-                        icon: Icons.event_busy_rounded,
-                        errorText: _endError,
-                        onTap: _isSaving ? null : _pickEnd,
+                      if (!_noEnd)
+                        _DateField(
+                          value: _endDate,
+                          placeholder: 'Select a date',
+                          icon: Icons.event_busy_rounded,
+                          errorText: _endError,
+                          onTap: _isSaving ? null : _pickEnd,
+                        ),
+                      SwitchListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                        ),
+                        title: const Text('No end date'),
+                        subtitle: const Text(
+                          'For a commitment that goes on for life, or when '
+                          'you are not sure when it ends.',
+                        ),
+                        value: _noEnd,
+                        onChanged: _isSaving
+                            ? null
+                            : (value) => setState(() => _noEnd = value),
                       ),
                     ],
                   ),
@@ -466,12 +667,25 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
                   icon: Icons.auto_awesome_rounded,
                   message: _isNew
                       ? 'Each payment is recorded for you on its due date, '
-                            'from the start date to the end date. A start '
+                            'from the start date until the end date, or until '
+                            'you stop it when there is none. A start '
                             'date in the past records the payments that '
                             'have already fallen due.'
                       : 'Changes apply to the payments from now on. '
                             'Payments already recorded keep their amount.',
                 ),
+                if (!_isNew) ...[
+                  const SizedBox(height: 14),
+                  TextButton.icon(
+                    onPressed: _isSaving ? null : _delete,
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text('Delete this fixed expense'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.dangerText,
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -642,6 +856,7 @@ class _FixedPreview extends StatelessWidget {
     required this.amount,
     required this.frequency,
     required this.payments,
+    required this.openEnded,
   });
 
   final String name;
@@ -650,13 +865,18 @@ class _FixedPreview extends StatelessWidget {
   final double? amount;
   final FixedFrequency frequency;
   final int payments;
+  final bool openEnded;
 
   @override
   Widget build(BuildContext context) {
     final amount = this.amount;
     final perPayment = amount ?? 0;
     final unit = frequency == FixedFrequency.weekly ? 'week' : 'month';
-    final detail = amount != null && payments > 0
+    final detail = openEnded
+        ? (amount == null
+              ? 'No end date'
+              : '${formatRinggit(amount)} a $unit  ·  no end date')
+        : amount != null && payments > 0
         ? '$payments ${payments == 1 ? 'payment' : 'payments'}  ·  '
               '${formatRinggit(perPayment * payments)} in all'
         : 'Choose the start and end date';
@@ -689,8 +909,6 @@ class _FixedPreview extends StatelessWidget {
               children: [
                 Text(
                   (categoryName ?? 'No category yet').toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: categoryName == null
                         ? Colors.white.withValues(alpha: 0.5)
@@ -703,8 +921,6 @@ class _FixedPreview extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   name.isEmpty ? 'Your commitment' : name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.white.withValues(
                       alpha: name.isEmpty ? 0.45 : 1,
@@ -717,8 +933,6 @@ class _FixedPreview extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.68),
                     fontSize: 12.5,

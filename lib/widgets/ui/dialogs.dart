@@ -255,6 +255,8 @@ class AppDialog extends StatelessWidget {
     this.confirmIcon,
     this.danger = false,
     this.colors,
+    this.showCancel = true,
+    this.showClose = true,
     super.key,
   });
 
@@ -275,6 +277,14 @@ class AppDialog extends StatelessWidget {
   /// nothing visible to disable cancelling while working.
   final VoidCallback? onCancel;
   final bool danger;
+
+  /// False for a notice that only needs to be acknowledged.
+  final bool showCancel;
+
+  /// A close (X) button in the corner, which dismisses the dialog without
+  /// answering it, like tapping outside. It is hidden while the dialog is
+  /// working ([onConfirm] is null).
+  final bool showClose;
 
   /// The colours of the icon; indigo, or rose when [danger].
   final List<Color>? colors;
@@ -300,16 +310,31 @@ class AppDialog extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AuroraBackground(
-                  animate: false,
-                  // Clips the glows to the crown.
-                  borderRadius: BorderRadius.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 22),
-                    child: Center(
-                      child: _DialogOrb(icon: icon, colors: tint),
+                Stack(
+                  children: [
+                    AuroraBackground(
+                      animate: false,
+                      // Clips the glows to the crown.
+                      borderRadius: BorderRadius.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 22),
+                        child: Center(
+                          child: _DialogOrb(icon: icon, colors: tint),
+                        ),
+                      ),
                     ),
-                  ),
+                    if (showClose && onConfirm != null)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: IconButton(
+                          tooltip: 'Close',
+                          icon: const Icon(Icons.close_rounded),
+                          color: Colors.white,
+                          onPressed: () => Navigator.pop(context),
+                        ),
+                      ),
+                  ],
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
@@ -371,16 +396,18 @@ class AppDialog extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      TextButton(
-                        onPressed:
-                            onCancel ?? () => Navigator.pop(context, false),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size.fromHeight(46),
-                          foregroundColor: AppColors.inkSoft,
+                      if (showCancel) ...[
+                        const SizedBox(height: 4),
+                        TextButton(
+                          onPressed:
+                              onCancel ?? () => Navigator.pop(context, false),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size.fromHeight(46),
+                            foregroundColor: AppColors.inkSoft,
+                          ),
+                          child: Text(cancelLabel),
                         ),
-                        child: Text(cancelLabel),
-                      ),
+                      ],
                     ],
                   ),
                 ),

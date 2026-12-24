@@ -490,17 +490,17 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
         return _page(
           hero: _FixedHero(fixedExpenses: fixedExpenses),
           slivers: [
-            if (fixedExpenses.isNotEmpty) ...[
-              const SliverToBoxAdapter(
+            for (final group in _fixedGroups(fixedExpenses)) ...[
+              SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.only(bottom: 10),
-                  child: GroupLabel('Your commitments'),
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _FixedGroupHeader(group: group),
                 ),
               ),
               SliverList.builder(
-                itemCount: fixedExpenses.length,
+                itemCount: group.items.length,
                 itemBuilder: (context, index) {
-                  final fixed = fixedExpenses[index];
+                  final fixed = group.items[index];
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: _FixedCard(
@@ -515,6 +515,7 @@ class _ExpenseListPageState extends State<ExpenseListPage> {
                   );
                 },
               ),
+              const SliverToBoxAdapter(child: SizedBox(height: 6)),
             ],
             if (days.isNotEmpty) ...[
               const SliverToBoxAdapter(
@@ -1128,8 +1129,6 @@ class _ExpenseRow extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       details,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: AppColors.muted,
                         fontSize: 12,
@@ -1153,6 +1152,88 @@ class _ExpenseRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// One section of the Fixed tab: the weekly commitments, the monthly ones, or
+/// those that have finished.
+class _FixedGroup {
+  const _FixedGroup(this.title, this.icon, this.items, {this.perUnit});
+
+  final String title;
+  final IconData icon;
+  final List<FixedExpense> items;
+
+  /// What the section costs for its period, for example "RM 12.00 a week".
+  /// Null for finished commitments.
+  final String? perUnit;
+}
+
+/// Splits the commitments so the student sees at a glance which are paid every
+/// week and which every month. Empty sections are left out.
+List<_FixedGroup> _fixedGroups(
+  List<FixedExpense> fixedExpenses, {
+  DateTime? now,
+}) {
+  final today = now ?? DateTime.now();
+  final running = fixedExpenses.where((fixed) => !fixed.isFinishedOn(today));
+  final weekly = running
+      .where((fixed) => fixed.frequency == FixedFrequency.weekly)
+      .toList();
+  final monthly = running
+      .where((fixed) => fixed.frequency == FixedFrequency.monthly)
+      .toList();
+  final finished = fixedExpenses
+      .where((fixed) => fixed.isFinishedOn(today))
+      .toList();
+
+  double total(List<FixedExpense> items) =>
+      items.fold(0.0, (sum, fixed) => sum + fixed.amount);
+
+  return [
+    if (weekly.isNotEmpty)
+      _FixedGroup(
+        'Weekly',
+        Icons.view_week_rounded,
+        weekly,
+        perUnit: '${formatRinggit(total(weekly))} a week',
+      ),
+    if (monthly.isNotEmpty)
+      _FixedGroup(
+        'Monthly',
+        Icons.calendar_month_rounded,
+        monthly,
+        perUnit: '${formatRinggit(total(monthly))} a month',
+      ),
+    if (finished.isNotEmpty)
+      _FixedGroup('Finished', Icons.event_available_rounded, finished),
+  ];
+}
+
+class _FixedGroupHeader extends StatelessWidget {
+  const _FixedGroupHeader({required this.group});
+
+  final _FixedGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    final perUnit = group.perUnit;
+    return Row(
+      children: [
+        Icon(group.icon, size: 18, color: AppColors.primary),
+        const SizedBox(width: 8),
+        Expanded(child: GroupLabel(group.title)),
+        if (perUnit != null)
+          Text(
+            perUnit,
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1264,12 +1345,15 @@ class _FixedCard extends StatelessWidget {
     final finished = fixed.isFinishedOn(today);
     final next = finished ? null : fixed.nextDueOnOrAfter(today);
     final unit = fixed.frequency == FixedFrequency.weekly ? 'week' : 'month';
+    final end = fixed.endDate;
     final status = finished
-        ? 'Finished on ${formatExpenseDate(fixed.endDate)}'
+        ? 'Finished on ${formatExpenseDate(end!)}'
         : next == null
-        ? 'Until ${formatExpenseDate(fixed.endDate)}'
+        ? 'Until ${formatExpenseDate(end!)}'
+        : end == null
+        ? 'Next ${formatExpenseDate(next)}  ·  no end date'
         : 'Next ${formatExpenseDate(next)}  ·  until '
-              '${formatExpenseDate(fixed.endDate)}';
+              '${formatExpenseDate(end)}';
 
     return Opacity(
       opacity: finished ? 0.6 : 1,
@@ -1298,8 +1382,6 @@ class _FixedCard extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text(
                     '${fixed.categoryName}  ·  ${fixed.frequency.label}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: AppColors.muted,
                       fontSize: 12,
@@ -1309,8 +1391,6 @@ class _FixedCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     status,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: AppColors.muted,
                       fontSize: 12,

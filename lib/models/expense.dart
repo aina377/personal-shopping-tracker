@@ -45,6 +45,7 @@ class Expense {
     this.adjustment = 0,
     this.fixedExpenseId,
     this.fixedFrequency,
+    this.referenceNumber,
   });
 
   final String id;
@@ -78,6 +79,10 @@ class Expense {
   /// Both are null for an expense the student entered or scanned.
   final String? fixedExpenseId;
   final FixedFrequency? fixedFrequency;
+
+  /// The receipt, invoice or order number of the document this expense comes
+  /// from, typed or read from the photo. Null when there is none.
+  final String? referenceNumber;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -142,6 +147,7 @@ class Expense {
       note: data['note']?.toString() ?? '',
       receiptId: data['receiptId']?.toString(),
       adjustment: _asDouble(data['adjustment']),
+      referenceNumber: _asReference(data['referenceNumber']),
       fixedExpenseId: data['fixedExpenseId']?.toString(),
       fixedFrequency: data['fixedFrequency'] == null
           ? null
@@ -149,6 +155,11 @@ class Expense {
       createdAt: _asDate(data['createdAt'] ?? data['dateTime'] ?? data['date']),
       updatedAt: _asDate(data['updatedAt'] ?? data['dateTime'] ?? data['date']),
     );
+  }
+
+  static String? _asReference(Object? value) {
+    final text = value?.toString().trim();
+    return text == null || text.isEmpty ? null : text;
   }
 
   static double _asDouble(Object? value) {

@@ -113,6 +113,32 @@ void main() {
       expect(find.text('Item name'), findsOneWidget);
     });
 
+    testWidgets('editing a fixed expense offers Delete, a new one does not', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        FixedExpenseForm(
+          studentId: 'u1',
+          existing: _rent(),
+          clock: () => DateTime(2026, 12, 21, 9),
+          categoryLoader: () async => Category.defaultCategories,
+        ),
+      );
+      await tester.ensureVisible(find.text('Delete this fixed expense'));
+      expect(find.text('Delete this fixed expense'), findsOneWidget);
+
+      await _open(
+        tester,
+        FixedExpenseForm(
+          studentId: 'u1',
+          clock: () => DateTime(2026, 12, 21, 9),
+          categoryLoader: () async => Category.defaultCategories,
+        ),
+      );
+      expect(find.text('Delete this fixed expense'), findsNothing);
+    });
+
     testWidgets('opens on Fixed when asked to', (tester) async {
       await _open(
         tester,
@@ -125,6 +151,31 @@ void main() {
       );
 
       expect(find.text('COMMITMENT DETAILS'), findsOneWidget);
+    });
+
+    testWidgets('a fixed expense can have no end date', (tester) async {
+      await _open(
+        tester,
+        AddExpensePage(
+          studentId: 'u1',
+          initialKind: ExpenseKind.fixed,
+          clock: () => DateTime(2026, 12, 21, 9),
+          categoryLoader: () async => Category.defaultCategories,
+        ),
+      );
+
+      expect(find.text('Select a date'), findsNWidgets(2));
+      await tester.scrollUntilVisible(
+        find.text('No end date'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.byType(Switch));
+      await tester.pump();
+      await tester.tap(find.byType(Switch));
+      await _settle(tester);
+
+      expect(find.text('Select a date'), findsOneWidget);
     });
 
     testWidgets('a fixed expense needs a name, an amount and both dates', (
@@ -217,11 +268,45 @@ void main() {
       await tester.tap(find.text('Fixed'));
       await _settle(tester);
 
-      expect(find.text('YOUR COMMITMENTS'), findsOneWidget);
+      expect(find.text('MONTHLY'), findsOneWidget);
+      expect(find.text('WEEKLY'), findsNothing);
       expect(find.text('PAYMENTS RECORDED'), findsOneWidget);
       expect(find.text('Rent'), findsNWidgets(2));
       expect(find.text('per month'), findsOneWidget);
       expect(find.text('Nasi lemak'), findsNothing);
+    });
+
+    testWidgets('Fixed keeps weekly and monthly commitments apart', (
+      tester,
+    ) async {
+      final laundry = FixedExpense(
+        id: 'laundry',
+        studentId: 'u1',
+        name: 'Laundry',
+        categoryId: '',
+        categoryName: 'Personal Care',
+        amount: 3,
+        frequency: FixedFrequency.weekly,
+        startDate: DateTime(_now.year - 1, 1, 1),
+        createdAt: _now,
+        updatedAt: _now,
+      );
+      await _open(
+        tester,
+        ExpenseListPage(
+          studentId: 'u1',
+          expensesStream: Stream.value([lunch]),
+          fixedExpensesStream: Stream.value([_rent(), laundry]),
+        ),
+      );
+
+      await tester.tap(find.text('Fixed'));
+      await _settle(tester);
+
+      expect(find.text('WEEKLY'), findsOneWidget);
+      expect(find.text('MONTHLY'), findsOneWidget);
+      expect(find.text('RM 3.00 a week'), findsOneWidget);
+      expect(find.textContaining('no end date'), findsOneWidget);
     });
 
     testWidgets('Fixed says so when there is nothing yet', (tester) async {

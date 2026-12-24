@@ -56,6 +56,7 @@ class ExpenseService {
     DateTime? dateTime,
     bool hasTime = true,
     String? receiptId,
+    String? referenceNumber,
   }) async {
     final document = _expenses.doc();
     await document.set(<String, dynamic>{
@@ -70,6 +71,7 @@ class ExpenseService {
         dateTime: dateTime ?? DateTime.now(),
         hasTime: hasTime,
         receiptId: receiptId,
+        referenceNumber: referenceNumber,
       ),
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -83,6 +85,7 @@ class ExpenseService {
     required String studentId,
     required List<ReceiptExpenseDraft> drafts,
     String? receiptId,
+    String? referenceNumber,
   }) async {
     if (drafts.isEmpty) return const <String>[];
 
@@ -106,6 +109,7 @@ class ExpenseService {
           // used, so the time is then known.
           hasTime: draft.dateTime == null ? true : draft.hasTime,
           receiptId: receiptId,
+          referenceNumber: referenceNumber,
           adjustment: draft.adjustment,
         ),
         'createdAt': FieldValue.serverTimestamp(),
@@ -128,6 +132,7 @@ class ExpenseService {
     DateTime? dateTime,
     bool? hasTime,
     required String? receiptId,
+    String? referenceNumber,
   }) {
     return _expenses
         .doc(existingExpense.id)
@@ -143,9 +148,47 @@ class ExpenseService {
             dateTime: dateTime ?? existingExpense.dateTime,
             hasTime: hasTime ?? existingExpense.hasTime,
             receiptId: receiptId,
+            referenceNumber: referenceNumber,
             adjustment: existingExpense.adjustmentFor(price, quantity),
           ),
         );
+  }
+
+  /// Changes what a payment recorded for a fixed expense cost, for a bill that
+  /// came to a different amount than the fixed expense says.
+  Future<void> updateAmount(Expense expense, double amount) {
+    return _expenses.doc(expense.id).update(<String, dynamic>{
+      'price': amount,
+      'quantity': 1,
+      'adjustment': 0,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Moves expenses to other categories, all or none (batches of 400).
+  Future<void> moveToCategories(
+    Iterable<({Expense expense, Category category})> moves,
+  ) async {
+    final list = moves.toList();
+    for (var offset = 0; offset < list.length; offset += 400) {
+      final batch = _firestore.batch();
+      for (final move in list.skip(offset).take(400)) {
+        batch.update(_expenses.doc(move.expense.id), <String, dynamic>{
+          'categoryId': move.category.categoryId,
+          'categoryNameSnapshot': move.category.categoryName,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  }
+
+  /// Saves the number of the document that backs an expense that has none.
+  Future<void> attachReference(Expense expense, String referenceNumber) {
+    return _expenses.doc(expense.id).update(<String, dynamic>{
+      'referenceNumber': referenceNumber.trim(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   /// Deletes an expense. When it was the last expense scanned from its
@@ -208,6 +251,7 @@ class ExpenseService {
     required DateTime dateTime,
     required bool hasTime,
     required String? receiptId,
+    String? referenceNumber,
     double adjustment = 0,
   }) {
     // Without a time only the day is meaningful, so it is stored at local
@@ -233,6 +277,12 @@ class ExpenseService {
       'source': source.storageValue,
       // The photo lives in `receipts/{receiptId}`, not Cloud Storage.
       'receiptId': receiptId,
+      // Null for an expense with no document number, which also clears a
+      // number the student removed while editing.
+      'referenceNumber':
+          referenceNumber == null || referenceNumber.trim().isEmpty
+          ? null
+          : referenceNumber.trim(),
       'updatedAt': FieldValue.serverTimestamp(),
     };
   }

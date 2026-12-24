@@ -120,7 +120,7 @@ void main() {
       expect(find.text('2 items found'), findsOneWidget);
       expect(find.text(kCheckoutFeesName), findsOneWidget);
       expect(find.text('RM 5.19'), findsOneWidget);
-      expect(find.text('Add 3 items to list'), findsOneWidget);
+      expect(find.text('Add 2 items to list'), findsOneWidget);
     });
 
     testWidgets('an unticked line is not added', (tester) async {

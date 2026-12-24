@@ -9,12 +9,18 @@ import 'package:image_picker/image_picker.dart';
 import '../models/app_category.dart';
 import '../models/category_catalogue.dart';
 import '../models/expense.dart';
+import '../models/fixed_expense.dart';
 import '../services/budget_alert_service.dart';
+import '../models/category_memory.dart';
+import '../services/category_memory_loader.dart';
 import '../services/category_service.dart';
+import '../services/duplicate_guard.dart';
 import '../services/expense_service.dart';
+import '../services/fixed_expense_service.dart';
 import '../services/receipt_image.dart';
 import '../services/receipt_service.dart';
 import '../widgets/category_badge.dart';
+import '../widgets/duplicate_dialogs.dart';
 import '../widgets/purchase_date_time_field.dart';
 import '../widgets/quantity_stepper.dart';
 import 'mlkit_ocr_service.dart';
@@ -95,16 +101,42 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   bool _edited = false;
   List<ReceiptAdjustment> _adjustments = const <ReceiptAdjustment>[];
   double? _totalPaid;
+  final _referenceController = TextEditingController();
+
+  /// Whether the number in the field was read from the receipt.
+  bool _referenceDetected = false;
   bool _isSaving = false;
+
+  /// The document number as the student left it, or null when empty. It is
+  /// what the duplicate check and the saved expenses use.
+  String? get _referenceNumber {
+    final text = _referenceController.text.trim();
+    return text.isEmpty ? null : text;
+  }
 
   @override
   void initState() {
     super.initState();
     unawaited(_loadCategories());
+    unawaited(_learnFromHistory());
+  }
+
+  CategoryMemory _memory = CategoryMemory.empty;
+
+  /// What the student chose before, so an item the keyword table does not
+  /// know still gets the category it had last time.
+  Future<void> _learnFromHistory() async {
+    final memory = await loadCategoryMemory(widget.studentId);
+    if (!mounted) return;
+    setState(() {
+      _memory = memory;
+      _suggestMissingCategories();
+    });
   }
 
   @override
   void dispose() {
+    _referenceController.dispose();
     for (final row in _rows) {
       row.dispose();
     }
@@ -144,7 +176,15 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   /// parser or the student, is kept.
   void _suggestMissingCategories() {
     for (final row in _rows) {
-      row.categoryId ??= _catalogue.suggest(row.nameController.text);
+      final name = row.nameController.text;
+      // A name the student has categorised before keeps that category, even
+      // over the keyword table.
+      final own = _memory.exact(name);
+      if (own != null && _catalogue.contains(own)) {
+        row.categoryId = own;
+      } else {
+        row.categoryId ??= _catalogue.suggest(name, memory: _memory);
+      }
     }
   }
 
@@ -200,6 +240,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         _edited = false;
         _adjustments = result.adjustments;
         _totalPaid = result.totalPaid;
+        _referenceController.text = result.referenceNumber ?? '';
+        _referenceDetected = result.referenceNumber != null;
         _stage = _ScanStage.review;
       });
     } on OcrPermissionDeniedException {
@@ -242,6 +284,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       _edited = false;
       _adjustments = const <ReceiptAdjustment>[];
       _totalPaid = null;
+      _referenceController.clear();
+      _referenceDetected = false;
     });
   }
 
@@ -315,6 +359,11 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         })
         .toList(growable: false);
 
+    if (!await _passesDuplicateChecks(drafts, check.calculated)) {
+      if (mounted) setState(() => _isSaving = false);
+      return;
+    }
+
     // The photo is stored first, so every expense can point at it. A photo
     // that cannot be stored never stops the expenses from being saved.
     String? receiptId;
@@ -331,6 +380,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         studentId: widget.studentId,
         drafts: drafts,
         receiptId: receiptId,
+        referenceNumber: _referenceNumber,
       );
 
       // UCD019: several receipt lines at once can cross a budget threshold.
@@ -360,6 +410,103 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       setState(() => _isSaving = false);
       _showMessage(_saveFailureMessage, isError: true);
     }
+  }
+
+  /// A receipt with the same number and total as one already saved is not
+  /// saved again. A document with one line is also compared with the bills
+  /// the app records for fixed expenses. Returns true when saving goes on.
+  Future<bool> _passesDuplicateChecks(
+    List<ReceiptExpenseDraft> drafts,
+    double total,
+  ) async {
+    final reference = _referenceNumber;
+    final List<Expense> expenses;
+    final List<FixedExpense> fixedExpenses;
+    try {
+      expenses = await _expenseService.fetchStudentExpenses(widget.studentId);
+      fixedExpenses = drafts.length == 1
+          ? await FixedExpenseService().fetchStudentFixedExpenses(
+              widget.studentId,
+            )
+          : const <FixedExpense>[];
+    } catch (_) {
+      // Nothing can be compared, so the receipt is saved as usual.
+      return true;
+    }
+    if (!mounted) return false;
+
+    // The number printed on the document is compared first. Only when the
+    // document has none (or it was unreadable, or matches nothing) are the
+    // items compared: the same names and prices on the same day.
+    final sameNumber = DuplicateGuard.sameNumber(
+      reference: reference,
+      expenses: expenses,
+    );
+    final bool? skip;
+    if (sameNumber.isNotEmpty) {
+      skip = await showSameReceiptDialog(
+        context,
+        sameNumber,
+        reference: reference!,
+        sameTotal: (Expense.totalOf(sameNumber) - total).abs() < 0.005,
+      );
+    } else {
+      final similar = DuplicateGuard.sameReceiptLines(
+        lines: [
+          for (final draft in drafts)
+            (
+              name: draft.itemName,
+              total: draft.price * draft.quantity + draft.adjustment,
+            ),
+        ],
+        day: _purchaseDay,
+        expenses: expenses,
+        reference: reference,
+      );
+      skip = similar.isEmpty
+          ? false
+          : await showPossibleDuplicateReceiptDialog(context, similar);
+    }
+    if (!mounted || skip == null) return false;
+    if (skip) {
+      _showMessage('Not added.');
+      Navigator.of(context).pop(false);
+      return false;
+    }
+
+    if (drafts.length == 1) {
+      final draft = drafts.single;
+      final match = DuplicateGuard.fixedMatchForExpense(
+        name: draft.itemName,
+        categoryId: draft.category.categoryId,
+        categoryName: draft.category.categoryName,
+        total: total,
+        day: _purchaseDay,
+        fixedExpenses: fixedExpenses,
+        expenses: expenses,
+      );
+      if (match != null) {
+        final outcome = await resolveFixedMatch(
+          context,
+          match: match,
+          amount: total,
+          expenseService: _expenseService,
+          referenceNumber: reference,
+        );
+        if (!mounted) return false;
+        switch (outcome) {
+          case FixedMatchOutcome.back:
+            return false;
+          case FixedMatchOutcome.handled:
+            _showMessage('Not added. It is already recorded.');
+            Navigator.of(context).pop(true);
+            return false;
+          case FixedMatchOutcome.addAnyway:
+            break;
+        }
+      }
+    }
+    return true;
   }
 
   /// Compresses the scanned photo and stores it. Returns null when there is no
@@ -618,6 +765,62 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
             ),
           ),
           const SizedBox(height: 24),
+          const GroupLabel('Receipt or document number'),
+          const SizedBox(height: 10),
+          SoftCard(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: _referenceController,
+                  enabled: !_isSaving,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: InputDecoration(
+                    hintText: 'e.g. invoice, order or receipt number',
+                    prefixIcon: const Icon(Icons.tag_rounded),
+                    fillColor: AppColors.surfaceAlt,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        _referenceDetected
+                            ? Icons.auto_awesome_rounded
+                            : Icons.info_outline_rounded,
+                        size: 15,
+                        color: _primary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _referenceDetected
+                            ? 'Number read from the receipt. It is used to '
+                                  'tell whether this receipt was saved '
+                                  'before. Correct it if it was read wrongly.'
+                            : 'No number was found on the receipt. You can '
+                                  'type one from the receipt, or leave it '
+                                  'empty. Without a number the items are '
+                                  'compared instead.',
+                        style: TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12.5,
+                          height: 1.4,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
           GroupLabel(
             'Review the extracted items',
             trailing: Text(
@@ -821,7 +1024,9 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                   'Difference: ${difference < 0 ? '-' : '+'} RM '
                   '${difference.abs().toStringAsFixed(2)} '
                   '(calculated total minus Total Paid). Check the items above '
-                  'before saving.',
+                  'before saving. If an item looks missing or wrong, retake '
+                  'the photo: lay the receipt flat in good light and keep the '
+                  'whole receipt inside the frame.',
             ),
         ],
       ),
@@ -1358,8 +1563,6 @@ class _ReviewHero extends StatelessWidget {
                         Flexible(
                           child: Text(
                             label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: color,
                               fontSize: 12.5,

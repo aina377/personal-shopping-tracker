@@ -293,13 +293,19 @@ class _PickerTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      value,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14.5,
-                        color: muted ? AppColors.muted : AppColors.ink,
+                    // The whole date is always shown: on a narrow tile the
+                    // text is made smaller instead of being cut.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                          color: muted ? AppColors.muted : AppColors.ink,
+                        ),
                       ),
                     ),
                   ],

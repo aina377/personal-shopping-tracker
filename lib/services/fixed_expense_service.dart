@@ -65,7 +65,7 @@ class FixedExpenseService {
     required double amount,
     required FixedFrequency frequency,
     required DateTime startDate,
-    required DateTime endDate,
+    DateTime? endDate,
   }) async {
     final document = _fixedExpenses.doc();
     await document.set(<String, dynamic>{
@@ -93,7 +93,7 @@ class FixedExpenseService {
     required double amount,
     required FixedFrequency frequency,
     required DateTime startDate,
-    required DateTime endDate,
+    DateTime? endDate,
   }) {
     return _fixedExpenses
         .doc(existing.id)
@@ -210,7 +210,7 @@ class FixedExpenseService {
     required double amount,
     required FixedFrequency frequency,
     required DateTime startDate,
-    required DateTime endDate,
+    DateTime? endDate,
   }) {
     return <String, dynamic>{
       'studentId': studentId,
@@ -220,7 +220,9 @@ class FixedExpenseService {
       'amount': amount,
       'frequency': frequency.storageValue,
       'startDate': Timestamp.fromDate(_dateOnly(startDate)),
-      'endDate': Timestamp.fromDate(_dateOnly(endDate)),
+      'endDate': endDate == null
+          ? null
+          : Timestamp.fromDate(_dateOnly(endDate)),
       'updatedAt': FieldValue.serverTimestamp(),
     };
   }

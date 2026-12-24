@@ -46,6 +46,8 @@ class ShoppingListService {
     required double price,
     required int quantity,
     required ShoppingItemInputMethod inputMethod,
+    String? referenceNumber,
+    bool isAdjustment = false,
   }) async {
     await _ensureListExists(studentId);
 
@@ -58,6 +60,8 @@ class ShoppingListService {
         quantity: quantity,
         inputMethod: inputMethod,
         createdAt: null,
+        referenceNumber: referenceNumber,
+        isAdjustment: isAdjustment,
       ).toData(),
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -71,11 +75,15 @@ class ShoppingListService {
     required String itemName,
     required double price,
     required int quantity,
+    String? referenceNumber,
   }) {
     return _itemsReference(studentId).doc(itemId).update(<String, dynamic>{
       'itemName': itemName.trim(),
       'price': price,
       'quantity': quantity,
+      'referenceNumber': referenceNumber?.trim().isNotEmpty == true
+          ? referenceNumber!.trim()
+          : FieldValue.delete(),
     });
   }
 

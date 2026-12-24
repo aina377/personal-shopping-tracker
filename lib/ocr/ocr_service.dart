@@ -31,6 +31,15 @@ abstract class PrintedPriceReader {
   double? prominentPriceFor(String imagePath);
 }
 
+/// Implemented by a recogniser that can also decode the bars of a barcode, so
+/// a price tag or product label gives its item code even when the digits
+/// printed under the bars are too small to read as text.
+abstract class BarcodeReader {
+  /// The values of the barcodes found in the image at [imagePath], most
+  /// likely product codes first. Empty when there is none.
+  Future<List<String>> readBarcodes(String imagePath);
+}
+
 /// One line read from a receipt, before the student reviews it.
 class ScannedItem {
   const ScannedItem({
@@ -131,9 +140,14 @@ class ReceiptScanResult {
     this.purchaseDateHasTime = false,
     this.adjustments = const <ReceiptAdjustment>[],
     this.totalPaid,
+    this.referenceNumber,
   });
 
   final List<ScannedItem> items;
+
+  /// The receipt, invoice or order number printed on the document, or null
+  /// when none was found. Two photos of one document share it.
+  final String? referenceNumber;
 
   /// Discount, voucher and shipping lines. Amounts are signed: reductions are
   /// negative. They are shown for reconciliation and never saved as expenses.

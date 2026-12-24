@@ -95,7 +95,10 @@ void main() {
     test('a default category is suggested exactly as before', () {
       expect(catalogue.suggest('Nasi lemak'), 'food-beverages');
       expect(catalogue.suggest('UBAT GIGI COLGATE'), 'personal-care');
-      expect(CategoryCatalogue.defaults.suggest('TIKET BAS KL'), 'transportation');
+      expect(
+        CategoryCatalogue.defaults.suggest('TIKET BAS KL'),
+        'transportation',
+      );
       expect(catalogue.suggest('XYZ123'), isNull);
     });
 
@@ -115,9 +118,10 @@ void main() {
       // "cat food" (8) beats the default word "food" (4).
       expect(catalogue.suggest('cat food'), 'pets');
 
-      // "shampoo" (7) is a Personal Care word and is longer than "pet" (3), so
-      // the administrator adds a longer keyword to claim such items.
-      expect(catalogue.suggest('Pet shampoo'), 'personal-care');
+      // A category the administrator made is the specialist: "pet" decides
+      // even though "shampoo" is a longer Personal Care word.
+      expect(catalogue.suggest('Pet shampoo'), 'pets');
+      expect(catalogue.suggest('Syampu kucing'), isNot('pets'));
       final claimed = CategoryCatalogue([
         ...Category.defaultCategories,
         Category(
@@ -144,10 +148,12 @@ void main() {
     });
 
     test('keywords typed by the administrator are cleaned', () {
-      expect(
-        Category.parseKeywords(' Cat Food, litter ,, LITTER;vet\nToy '),
-        ['cat food', 'litter', 'vet', 'toy'],
-      );
+      expect(Category.parseKeywords(' Cat Food, litter ,, LITTER;vet\nToy '), [
+        'cat food',
+        'litter',
+        'vet',
+        'toy',
+      ]);
       expect(Category.parseKeywords(''), isEmpty);
     });
   });

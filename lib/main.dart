@@ -23,6 +23,7 @@ import 'services/budget_service.dart';
 import 'services/budget_summary.dart';
 import 'services/expense_service.dart';
 import 'services/fixed_expense_service.dart';
+import 'widgets/category_recheck_sheet.dart';
 import 'services/notification_service.dart';
 import 'services/push_notification_service.dart';
 import 'widgets/ui/ui.dart';
@@ -124,6 +125,12 @@ class _DashboardPageState extends State<DashboardPage> {
     // Record the fixed expenses that fell due since the app was last open.
     unawaited(_recordFixedExpenses());
 
+    // The administrator may have added a category or keyword since the last
+    // opening: offer to move past expenses that now fit it better.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_offerCategoryRecheck()),
+    );
+
     // Tapping a budget alert in the notification tray opens the Notifications
     // page. The tap may already be waiting if it is what launched the app.
     NotificationTapRouter.instance.addListener(_openNotificationsFromTap);
@@ -150,6 +157,14 @@ class _DashboardPageState extends State<DashboardPage> {
     } catch (_) {
       // See above.
     }
+  }
+
+  Future<void> _offerCategoryRecheck() async {
+    // Gives the dashboard a moment to appear and any notification tap to open
+    // its page first.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    await offerCategoryRecheck(context, studentId: widget.user.uid);
   }
 
   void _openNotificationsFromTap() {

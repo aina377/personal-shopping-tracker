@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../models/app_category.dart';
 import '../services/category_service.dart';
-import '../widgets/category_badge.dart';
 import '../widgets/ui/ui.dart';
 import 'admin_messages.dart';
 import 'admin_theme.dart';
@@ -145,16 +144,7 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // The preview updates as the administrator types and picks an
-              // icon, so the result is visible before saving.
-              ListenableBuilder(
-                listenable: _nameController,
-                builder: (context, _) => _PreviewHeader(
-                  isEditing: _isEditing,
-                  name: _nameController.text.trim(),
-                  iconName: _selectedIcon,
-                ),
-              ),
+              _PreviewHeader(isEditing: _isEditing),
               const SizedBox(height: 20),
               TextFormField(
                 controller: _nameController,
@@ -254,18 +244,11 @@ class _CategoryFormSheetState extends State<_CategoryFormSheet> {
   }
 }
 
-/// A live preview on the midnight aurora: the badge and an example expense,
-/// exactly as a student will see this category.
+/// The heading of the sheet on the midnight aurora.
 class _PreviewHeader extends StatelessWidget {
-  const _PreviewHeader({
-    required this.isEditing,
-    required this.name,
-    required this.iconName,
-  });
+  const _PreviewHeader({required this.isEditing});
 
   final bool isEditing;
-  final String name;
-  final String iconName;
 
   @override
   Widget build(BuildContext context) {
@@ -296,72 +279,6 @@ class _PreviewHeader extends StatelessWidget {
                 fontSize: 12.5,
                 height: 1.35,
                 fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(height: 14),
-            GlassCard(
-              radius: AppRadii.lg,
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 260),
-                      switchInCurve: Curves.easeOutBack,
-                      transitionBuilder: (child, animation) =>
-                          ScaleTransition(scale: animation, child: child),
-                      child: CategoryBadge(
-                        key: ValueKey(iconName),
-                        iconName: iconName,
-                        size: 50,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name.isEmpty ? 'Live preview' : name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Example  ·  Today',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.6),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    '-RM 12.50',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
               ),
             ),
           ],

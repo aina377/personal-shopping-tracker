@@ -1,5 +1,6 @@
 import '../ocr/category_keywords.dart';
 import 'app_category.dart';
+import 'category_memory.dart';
 
 /// The categories a student can pick from, as the administrator maintains them.
 ///
@@ -60,7 +61,26 @@ class CategoryCatalogue {
   ///
   /// The longest matching keyword wins. A category that is not in the catalogue
   /// (for example a default the administrator deleted) is never suggested.
-  String? suggest(String itemName) => suggestCategoryId(itemName, _table);
+  ///
+  /// [memory] is what the student chose before. A name the student has
+  /// categorised already keeps that category; words the table does not know
+  /// are matched against the student's earlier choices.
+  String? suggest(String itemName, {CategoryMemory? memory}) {
+    final fromKeywords = suggestCategoryId(itemName, _table);
+
+    // A category the administrator added later fits better than whatever the
+    // student chose before it existed, so it is not overruled by memory.
+    final adminMatch =
+        fromKeywords != null && !categoryKeywords.containsKey(fromKeywords);
+    if (adminMatch) return fromKeywords;
+
+    final remembered = memory?.exact(itemName);
+    if (remembered != null && contains(remembered)) return remembered;
+    if (fromKeywords != null) return fromKeywords;
+
+    final byWords = memory?.byWords(itemName);
+    return byWords != null && contains(byWords) ? byWords : null;
+  }
 
   late final Map<String, List<String>> _table = _buildTable();
 

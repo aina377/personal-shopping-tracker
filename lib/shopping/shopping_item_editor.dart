@@ -14,11 +14,21 @@ class ShoppingItemDraft {
     required this.itemName,
     required this.price,
     required this.quantity,
+    this.referenceNumber,
+    this.isAdjustment = false,
   });
 
   final String itemName;
   final double price;
   final int quantity;
+
+  /// The item code, barcode or reference number, when there is one.
+  final String? referenceNumber;
+
+  /// A shipping fee, voucher or discount from a checkout: it goes into the
+  /// calculation, not into the list of items. Its price is negative for a
+  /// discount.
+  final bool isAdjustment;
 }
 
 /// Shows the UCD021 (add) and UCD022 (update) form.
@@ -35,6 +45,7 @@ Future<ShoppingItemDraft?> showShoppingItemEditor({
   String? initialName,
   double? initialPrice,
   int? initialQuantity,
+  String? initialReference,
   String? scanNotice,
   String? submitLabel,
 }) {
@@ -46,6 +57,7 @@ Future<ShoppingItemDraft?> showShoppingItemEditor({
       initialName: initialName,
       initialPrice: initialPrice,
       initialQuantity: initialQuantity,
+      initialReference: initialReference,
       scanNotice: scanNotice,
       submitLabel: submitLabel,
     ),
@@ -62,6 +74,7 @@ class _ShoppingItemEditorSheet extends StatefulWidget {
     this.initialName,
     this.initialPrice,
     this.initialQuantity,
+    this.initialReference,
     this.scanNotice,
     this.submitLabel,
   });
@@ -70,6 +83,7 @@ class _ShoppingItemEditorSheet extends StatefulWidget {
   final String? initialName;
   final double? initialPrice;
   final int? initialQuantity;
+  final String? initialReference;
   final String? scanNotice;
   final String? submitLabel;
 
@@ -83,6 +97,7 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
   late final TextEditingController _nameController;
   late final TextEditingController _priceController;
   late final TextEditingController _quantityController;
+  late final TextEditingController _referenceController;
 
   @override
   void initState() {
@@ -98,6 +113,9 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
     _quantityController = TextEditingController(
       text: '${existing?.quantity ?? widget.initialQuantity ?? 1}',
     );
+    _referenceController = TextEditingController(
+      text: existing?.referenceNumber ?? widget.initialReference ?? '',
+    );
   }
 
   @override
@@ -105,6 +123,7 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
     _nameController.dispose();
     _priceController.dispose();
     _quantityController.dispose();
+    _referenceController.dispose();
     super.dispose();
   }
 
@@ -117,6 +136,9 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
         itemName: _nameController.text.trim(),
         price: double.parse(_priceController.text.trim()),
         quantity: int.parse(_quantityController.text.trim()),
+        referenceNumber: _referenceController.text.trim().isEmpty
+            ? null
+            : _referenceController.text.trim(),
       ),
     );
   }
@@ -191,6 +213,16 @@ class _ShoppingItemEditorSheetState extends State<_ShoppingItemEditorSheet> {
                       ? ShoppingMessages.priceRequired
                       : null;
                 },
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _referenceController,
+                decoration: InputDecoration(
+                  labelText: 'Item code (optional)',
+                  helperText: 'Barcode, SKU or reference number',
+                  prefixIcon: Icon(Icons.qr_code_2_rounded),
+                  fillColor: AppColors.surfaceAlt,
+                ),
               ),
               const SizedBox(height: 14),
               Text(

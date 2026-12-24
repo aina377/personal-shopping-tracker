@@ -1104,7 +1104,6 @@ class _TargetCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       'shown on your home screen',
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: AppColors.inkSoft,
                         fontSize: 12.5,

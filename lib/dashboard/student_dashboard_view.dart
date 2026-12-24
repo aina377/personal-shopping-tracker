@@ -951,8 +951,6 @@ class _QuickAction extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
@@ -1572,8 +1570,6 @@ class _TransactionTile extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   '$category  ·  $_shortDate',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: AppColors.muted,
                     fontSize: 12,

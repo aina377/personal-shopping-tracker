@@ -22,8 +22,9 @@ enum FixedFrequency {
 }
 
 /// A commitment that is paid again and again for a fixed amount, such as rent,
-/// a phone bill or an instalment. Between [startDate] and [endDate] the app
+/// a phone bill or an instalment. From [startDate] until [endDate] the app
 /// records it as an expense on every due date (see `FixedExpenseService`).
+/// A commitment with no [endDate] goes on until the student stops it.
 ///
 /// All dates are whole days: a fixed expense has no time of day.
 class FixedExpense {
@@ -36,9 +37,9 @@ class FixedExpense {
     required this.amount,
     required this.frequency,
     required this.startDate,
-    required this.endDate,
     required this.createdAt,
     required this.updatedAt,
+    this.endDate,
     this.recordedThrough,
   });
 
@@ -55,8 +56,12 @@ class FixedExpense {
   /// The first due date.
   final DateTime startDate;
 
-  /// No payment is due after this day. The day itself is included.
-  final DateTime endDate;
+  /// No payment is due after this day. The day itself is included. Null means
+  /// there is no end: a lifelong commitment, or one the student cannot say
+  /// the end of.
+  final DateTime? endDate;
+
+  bool get hasEnd => endDate != null;
 
   /// The last due date already recorded as an expense, or null before the
   /// first one. It is what stops a due date from being recorded twice, and
@@ -90,10 +95,13 @@ class FixedExpense {
   }
 
   /// The due dates from [from] to [to], both included, never after
-  /// [endDate].
+  /// [endDate] when there is one.
   List<DateTime> dueDatesBetween(DateTime from, DateTime to) {
     final first = _dateOnly(from);
-    final last = _earlier(_dateOnly(to), _dateOnly(endDate));
+    final end = endDate;
+    final last = end == null
+        ? _dateOnly(to)
+        : _earlier(_dateOnly(to), _dateOnly(end));
     final dates = <DateTime>[];
 
     for (var index = 0; index < _maxPayments; index++) {
@@ -111,24 +119,29 @@ class FixedExpense {
   /// The first due date on or after [day], or null when none is left.
   DateTime? nextDueOnOrAfter(DateTime day) {
     final from = _dateOnly(day);
-    final end = _dateOnly(endDate);
+    final lastDay = endDate;
+    final end = lastDay == null ? null : _dateOnly(lastDay);
 
     for (var index = 0; index < _maxPayments; index++) {
       final due = dueDate(index);
-      if (due.isAfter(end)) return null;
+      if (end != null && due.isAfter(end)) return null;
       if (!due.isBefore(from)) return due;
     }
     return null;
   }
 
-  /// True once the last due date has passed.
-  bool isFinishedOn(DateTime day) => _dateOnly(day).isAfter(_dateOnly(endDate));
+  /// True once the last due date has passed. One with no end never finishes.
+  bool isFinishedOn(DateTime day) {
+    final end = endDate;
+    return end != null && _dateOnly(day).isAfter(_dateOnly(end));
+  }
 
   factory FixedExpense.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> document,
   ) {
     final data = document.data() ?? <String, dynamic>{};
     final recorded = data['recordedThrough'];
+    final end = data['endDate'];
 
     return FixedExpense(
       id: document.id,
@@ -141,7 +154,7 @@ class FixedExpense {
       amount: _asDouble(data['amount']),
       frequency: FixedFrequency.fromStorageValue(data['frequency']),
       startDate: _dateOnly(_asDate(data['startDate'])),
-      endDate: _dateOnly(_asDate(data['endDate'])),
+      endDate: end == null ? null : _dateOnly(_asDate(end)),
       recordedThrough: recorded == null ? null : _dateOnly(_asDate(recorded)),
       createdAt: _asDate(data['createdAt']),
       updatedAt: _asDate(data['updatedAt']),

@@ -81,8 +81,6 @@ class BudgetMinimumNotice extends StatelessWidget {
                   Expanded(
                     child: Text(
                       line.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: AppColors.inkSoft,
                         fontSize: 13,
