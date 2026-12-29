@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -36,6 +38,27 @@ class _AuthGateState extends State<AuthGate> {
   /// Accounts whose email address was verified during this session, so the
   /// gate moves on at once without waiting for the next profile update.
   final Set<String> _verifiedUids = <String>{};
+
+  StreamSubscription<User?>? _signedInWatcher;
+
+  @override
+  void initState() {
+    super.initState();
+    // Someone who is signed in has been through the introduction (or signed
+    // up before it existed), so signing out goes straight to Log in. Only a
+    // fresh install, or a new phone, shows the introduction.
+    _signedInWatcher = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user != null) {
+        unawaited(const IntroStore().markAccepted().catchError((_) {}));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _signedInWatcher?.cancel();
+    super.dispose();
+  }
 
   Widget _screenFor(User user, UserProfile? data) {
     // A missing document means the profile write has not landed yet.
