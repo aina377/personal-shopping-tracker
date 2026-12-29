@@ -40,8 +40,8 @@ test('a new alert reads like the on-device one', () => {
 
   assert.equal(
     body,
-    'Monthly budget, 01/12/2026 - 31/12/2026\n' +
-      'You have used 98% of your monthly budget (RM1769.93 of RM1800.00).' +
+    'You have used 98% of your monthly budget (RM1769.93 of RM1800.00).\n' +
+      'Monthly budget, 01/12/2026 - 31/12/2026.' +
       ' After: AIK CHEONG (Groceries), 30/12/2026. Top: Groceries RM 780.40.',
   );
 });

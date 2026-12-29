@@ -149,8 +149,8 @@ void main() {
       );
       expect(
         text,
-        'Monthly budget, 01/12/2026 - 31/12/2026\n'
-        'You have exceeded your monthly budget by RM251.93 (114% used). '
+        'You have exceeded your monthly budget by RM251.93 (114% used).\n'
+        'Monthly budget, 01/12/2026 - 31/12/2026. '
         'After you changed your active budget to Monthly. '
         'Top: Groceries RM 780.40.',
       );
@@ -203,8 +203,8 @@ void main() {
         );
         expect(
           text,
-          'Monthly budget, 01/12/2026 - 31/12/2026\n'
-          'You have used 98% of your monthly budget (RM1769.93 of RM1800.00). '
+          'You have used 98% of your monthly budget (RM1769.93 of RM1800.00).\n'
+          'Monthly budget, 01/12/2026 - 31/12/2026. '
           'After: AIK CHEONG (Groceries), 30/12/2026. '
           'Top: Food & Beverages RM 780.40.',
         );
@@ -218,7 +218,7 @@ void main() {
         periodStart: DateTime(2026, 12, 28),
         periodEnd: DateTime(2027, 1, 3),
       );
-      expect(text, 'Weekly budget, 28/12/2026 - 03/01/2027\nm');
+      expect(text, 'm\nWeekly budget, 28/12/2026 - 03/01/2027.');
     });
   });
 

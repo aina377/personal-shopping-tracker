@@ -23,9 +23,11 @@ function formatDate(value) {
 /**
  * The text shown on the phone. It reads like the on-device alert in the app:
  *
- *   Monthly budget, 01/12/2026 - 31/12/2026
  *   You have used 98% of your monthly budget (RM1769.93 of RM1800.00).
- *   After: AIK CHEONG (Groceries), 30/12/2026. Top: Groceries RM 780.40.
+ *   Monthly budget, 01/12/2026 - 31/12/2026. After: AIK CHEONG (Groceries),
+ *   30/12/2026. Top: Groceries RM 780.40.
+ *
+ * The status sentence is first because the lock screen shows only that line.
  *
  * Older alerts, stored before these fields existed, keep just the message.
  */
@@ -36,7 +38,7 @@ function buildBody(alert) {
   const end = formatDate(alert.budgetPeriodEnd);
   const head =
     period && start && end
-      ? `${period.charAt(0).toUpperCase()}${period.slice(1)} budget, ${start} - ${end}\n`
+      ? `\n${period.charAt(0).toUpperCase()}${period.slice(1)} budget, ${start} - ${end}.`
       : '';
 
   let after = '';
@@ -52,7 +54,7 @@ function buildBody(alert) {
   const top = alert.topCategoryName
     ? ` Top: ${alert.topCategoryName} RM ${Number(alert.topCategoryTotal ?? 0).toFixed(2)}.`
     : '';
-  return `${head}${message}${after}${top}`;
+  return `${message}${head}${after}${top}`;
 }
 
 /**

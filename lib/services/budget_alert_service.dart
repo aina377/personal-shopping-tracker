@@ -120,11 +120,12 @@ class BudgetAlertService {
 }
 
 /// The text of the notification on the phone. The tray shows it shorter than
-/// the card in the app, so the purchase and the top category are one line:
+/// the card in the app, so the purchase and the top category share a line. The
+/// status sentence comes first because the lock screen shows only that line:
 ///
-/// Monthly budget, 01/12/2026 - 31/12/2026
-/// You have used 98% of your monthly budget (RM1769.93 of RM1800.00). After:
-/// AIK CHEONG (Groceries), 30/12/2026. Top: Food & Beverages RM 780.40.
+/// You have used 98% of your monthly budget (RM1769.93 of RM1800.00).
+/// Monthly budget, 01/12/2026 - 31/12/2026. After: AIK CHEONG (Groceries),
+/// 30/12/2026. Top: Food & Beverages RM 780.40.
 String deviceAlertMessage({
   required String message,
   required BudgetPeriod period,
@@ -145,8 +146,9 @@ String deviceAlertMessage({
   final top = topCategoryName.isEmpty
       ? ''
       : ' Top: $topCategoryName RM ${topCategoryTotal.toStringAsFixed(2)}.';
-  return '${period.label} budget, ${formatExpenseDate(periodStart)} - '
-      '${formatExpenseDate(periodEnd)}\n$message$after$top';
+  return '$message\n${period.label} budget, '
+      '${formatExpenseDate(periodStart)} - ${formatExpenseDate(periodEnd)}.'
+      '$after$top';
 }
 
 /// A budget change that raises an alert, in place of a saved expense.
