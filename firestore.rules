@@ -4,8 +4,8 @@ rules_version = '2';
 //
 // Students may only read and write their own records. The shared category
 // catalogue is readable by every signed-in user but writable only by an
-// administrator. No one can grant themselves the admin role from the app.
-// Only an existing administrator can create the profile of another one.
+// administrator. No one can grant themselves the admin role from the app; the
+// one administrator is set up by hand in the Firebase Console.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -18,8 +18,7 @@ service cloud.firestore {
     }
 
     // Reads the caller's profile to check the role. The first admin is set by
-    // hand in the Firebase Console (see docs/admin_setup.md); that admin can
-    // then create further admin accounts from the app.
+    // hand in the Firebase Console (see docs/admin_setup.md).
     function isAdmin() {
       return isSignedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -38,14 +37,11 @@ service cloud.firestore {
 
     // ---- Profiles -------------------------------------------------------
     // A student may create and maintain only their own profile, and may never
-    // change their own role. An administrator may also create (never read or
-    // change) the profile of a new administrator.
+    // change their own role.
     match /users/{uid} {
       allow read: if isOwner(uid);
-      allow create: if (isOwner(uid)
-                        && request.resource.data.role == 'student')
-                    || (isAdmin()
-                        && request.resource.data.role == 'admin');
+      allow create: if isOwner(uid)
+                    && request.resource.data.role == 'student';
       allow update: if isOwner(uid)
                     && request.resource.data.role == resource.data.role;
       allow delete: if isOwner(uid);

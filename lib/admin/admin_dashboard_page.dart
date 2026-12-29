@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_routes.dart';
-import '../auth/register_page.dart';
 import '../models/app_category.dart';
 import '../models/user_profile.dart';
-import '../services/admin_account_service.dart';
 import '../services/category_service.dart';
 import '../widgets/category_badge.dart';
 import '../widgets/profile_avatar.dart';
@@ -26,7 +24,6 @@ class AdminDashboardPage extends StatefulWidget {
   const AdminDashboardPage({
     required this.profile,
     this.categoriesStream,
-    this.createAdmin,
     this.now,
     super.key,
   });
@@ -36,9 +33,6 @@ class AdminDashboardPage extends StatefulWidget {
   /// Injected only by tests and previews; the app reads the `categories`
   /// collection.
   final Stream<List<Category>>? categoriesStream;
-
-  /// Injected only by tests; the app uses [AdminAccountService].
-  final CreateAdmin? createAdmin;
 
   /// The time used for the greeting; the current time when null.
   final DateTime? now;
@@ -65,21 +59,6 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   void _openProfile() {
     Navigator.of(context)
         .pushNamed(AppRoutes.profile, arguments: widget.profile);
-  }
-
-  Future<void> _addAdmin() async {
-    final email = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => RegisterPage(
-          createAdmin: widget.createAdmin ?? AdminAccountService().createAdmin,
-        ),
-      ),
-    );
-    if (email == null || !mounted) return;
-    showAppMessage(
-      context,
-      'Admin account created. A verification link was sent to $email.',
-    );
   }
 
   @override
@@ -137,31 +116,12 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                         const SizedBox(height: 14),
                         reveal(
                           1,
-                          IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(
-                                  child: _SmallTile(
-                                    icon: Icons.person_add_alt_1_rounded,
-                                    colors: AppColors.cyanPair,
-                                    title: 'Add admin',
-                                    subtitle: 'Create an admin account',
-                                    onTap: _addAdmin,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: _SmallTile(
-                                    icon: Icons.manage_accounts_rounded,
-                                    colors: AppColors.violet,
-                                    title: 'My profile',
-                                    subtitle: 'Account and sign out',
-                                    onTap: _openProfile,
-                                  ),
-                                ),
-                              ],
-                            ),
+                          _SmallTile(
+                            icon: Icons.manage_accounts_rounded,
+                            colors: AppColors.violet,
+                            title: 'My profile',
+                            subtitle: 'Account and sign out',
+                            onTap: _openProfile,
                           ),
                         ),
                         if (recent.isNotEmpty) ...[

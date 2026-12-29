@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../legal/terms_of_use.dart';
-import '../services/admin_account_service.dart';
 import '../services/profile_service.dart';
 import '../utils/username.dart';
 import '../widgets/password_strength.dart';
@@ -11,13 +10,10 @@ import 'auth_widgets.dart';
 
 /// The Create account screen.
 ///
-/// A student signs up with it. An administrator opens the same form with
-/// [createAdmin] to make the account of another administrator; the page then
-/// closes with the new email address.
+/// A student signs up with it. There is one administrator, set up by hand in
+/// the Firebase Console (docs/admin_setup.md), so no admin signs up here.
 class RegisterPage extends StatefulWidget {
-  const RegisterPage({this.createAdmin, super.key});
-
-  final CreateAdmin? createAdmin;
+  const RegisterPage({super.key});
 
   @override
   State<RegisterPage> createState() => _RegisterPageState();
@@ -35,16 +31,13 @@ class _RegisterPageState extends State<RegisterPage> {
   bool _isSubmitting = false;
   bool _obscurePasswords = true;
 
-  /// The student must agree to the Terms of Use to create an account. An
-  /// administrator creating another admin is not asked.
+  /// The student must agree to the Terms of Use to create an account.
   bool _agreedToTerms = false;
   bool _termsMissing = false;
 
   /// A username the server said is already taken, so the field can show the
   /// message under it until the student types something else.
   String? _takenUsername;
-
-  bool get _forAdmin => widget.createAdmin != null;
 
   @override
   void dispose() {
@@ -57,30 +50,19 @@ class _RegisterPageState extends State<RegisterPage> {
 
   Future<void> _register() async {
     final formValid = _formKey.currentState!.validate();
-    final termsOk = _forAdmin || _agreedToTerms;
-    if (!termsOk) setState(() => _termsMissing = true);
-    if (!formValid || !termsOk) return;
+    if (!_agreedToTerms) setState(() => _termsMissing = true);
+    if (!formValid || !_agreedToTerms) return;
 
     setState(() => _isSubmitting = true);
 
     try {
-      final createAdmin = widget.createAdmin;
-      final email = _emailController.text.trim();
-      if (createAdmin != null) {
-        await createAdmin(
-          username: _usernameController.text,
-          email: email,
-          password: _passwordController.text,
-        );
-      } else {
-        await _authService.registerWithEmailAndPassword(
-          email: email,
-          password: _passwordController.text,
-          username: _usernameController.text,
-        );
-      }
+      await _authService.registerWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+        username: _usernameController.text,
+      );
 
-      if (mounted) Navigator.of(context).pop(_forAdmin ? email : null);
+      if (mounted) Navigator.of(context).pop();
     } on UsernameTakenException {
       _takenUsername = normalizeUsername(_usernameController.text);
       _formKey.currentState?.validate();
@@ -115,24 +97,18 @@ class _RegisterPageState extends State<RegisterPage> {
         children: [
           FadeSlideIn(
             child: AuthHeading(
-              overline: _forAdmin ? 'Admin console' : 'Join in a minute',
-              title: _forAdmin ? 'Create admin account' : 'Create your account',
-              subtitle: _forAdmin
-                  ? 'Choose a username, then add the email address and a '
-                        'password for the new admin.'
-                  : 'Choose a username, then add your email address and a '
-                        'password to get started.',
+              overline: 'Join in a minute',
+              title: 'Create your account',
+              subtitle:
+                  'Choose a username, then add your email address and a '
+                  'password to get started.',
             ),
           ),
           const SizedBox(height: 22),
           FadeSlideIn(
             delay: const Duration(milliseconds: 80),
             child: AuthSteps(
-              labels: [
-                'Your details',
-                'Verify email',
-                _forAdmin ? 'Start managing' : 'Start tracking',
-              ],
+              labels: ['Your details', 'Verify email', 'Start tracking'],
               current: 0,
             ),
           ),
@@ -225,15 +201,13 @@ class _RegisterPageState extends State<RegisterPage> {
                         },
                         onFieldSubmitted: (_) => _register(),
                       ),
-                      if (!_forAdmin) ...[
-                        const SizedBox(height: 10),
-                        TermsCheckbox(
-                          value: _agreedToTerms,
-                          showError: _termsMissing,
-                          onChanged: (agreed) =>
-                              setState(() => _agreedToTerms = agreed),
-                        ),
-                      ],
+                      const SizedBox(height: 10),
+                      TermsCheckbox(
+                        value: _agreedToTerms,
+                        showError: _termsMissing,
+                        onChanged: (agreed) =>
+                            setState(() => _agreedToTerms = agreed),
+                      ),
                       const SizedBox(height: 18),
                       GradientButton(
                         label: 'Create account',
@@ -253,11 +227,8 @@ class _RegisterPageState extends State<RegisterPage> {
                           SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              _forAdmin
-                                  ? 'We will email the new admin a link to '
-                                        'confirm the address before they start.'
-                                  : 'We will email you a link to confirm the '
-                                        'address before you start.',
+                              'We will email you a link to confirm the '
+                              'address before you start.',
                               style: TextStyle(
                                 color: AppColors.muted,
                                 fontSize: 12.5,
@@ -274,33 +245,29 @@ class _RegisterPageState extends State<RegisterPage> {
               ),
             ),
           ),
-          if (!_forAdmin) ...[
-            const SizedBox(height: 20),
-            FadeSlideIn(
-              delay: const Duration(milliseconds: 220),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Already have an account?',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
-                      fontWeight: FontWeight.w600,
-                    ),
+          const SizedBox(height: 20),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 220),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'Already have an account?',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.75),
+                    fontWeight: FontWeight.w600,
                   ),
-                  TextButton(
-                    onPressed: _isSubmitting
-                        ? null
-                        : () => Navigator.of(context).maybePop(),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.spark,
-                    ),
-                    child: const Text('Log in'),
-                  ),
-                ],
-              ),
+                ),
+                TextButton(
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => Navigator.of(context).maybePop(),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.spark),
+                  child: const Text('Log in'),
+                ),
+              ],
             ),
-          ],
+          ),
         ],
       ),
     );

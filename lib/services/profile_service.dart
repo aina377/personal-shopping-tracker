@@ -10,8 +10,8 @@ import '../utils/username.dart';
 /// Creates and reads the application profile stored in `users/{uid}`.
 ///
 /// Role elevation is deliberately excluded: no existing profile ever changes
-/// role here. See `docs/admin_setup.md` and `AdminAccountService` for how
-/// administrator accounts are made.
+/// role here. See `docs/admin_setup.md` for how the administrator account is
+/// made.
 class ProfileService {
   ProfileService({FirebaseFirestore? firestore})
     : _firestore = firestore ?? FirebaseFirestore.instance;

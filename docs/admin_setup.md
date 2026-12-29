@@ -8,13 +8,12 @@ Console: <https://console.firebase.google.com/project/personal-shopping-tracke-9
 
 ---
 
-## 1. Create the first administrator account
+## 1. Create the administrator account
 
-The first admin account is set up by the developer, by the steps below. Every
-further admin is created in the app: sign in as an admin, tap **Add admin** on
-the Admin Dashboard, and enter a username, email address and password. The new
-admin must open the verification link sent to that address. This needs
-the latest `firestore.rules` to be published.
+The system has one administrator, who only manages the category catalogue and
+their own account. The developer sets that account up by the steps below. The
+app has no screen for creating another admin, and the Firestore rules do not
+allow it.
 
 1. Open the app and register a normal account with the email you want to use as
    the administrator, for example `admin@uitmjasin.test`. Registering through

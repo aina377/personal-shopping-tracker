@@ -17,7 +17,6 @@ A cross-platform mobile app (Flutter + Firebase) that helps university students 
 **Administrators**
 
 - Manage the expense categories.
-- Add further administrator accounts from inside the app.
 - Cannot browse student spending: Firestore security rules limit what an administrator may read.
 
 ## Tech stack
@@ -47,7 +46,7 @@ tools/          Data audit script for Firestore
 1. Install the Flutter SDK and run `flutter pub get`.
 2. Create your own Firebase project and enable Authentication (email and Google) and Cloud Firestore.
 3. Add your own `android/app/google-services.json` (it is git-ignored) and regenerate `lib/firebase_options.dart` with `flutterfire configure`.
-4. Publish `firestore.rules`. The full setup, including the first administrator account, is in [docs/admin_setup.md](docs/admin_setup.md).
+4. Publish `firestore.rules`. The full setup, including the administrator account, is in [docs/admin_setup.md](docs/admin_setup.md).
 5. Run `flutter run` on an Android device or emulator.
 
 ## Tests

@@ -8,8 +8,8 @@ import 'shopping_list.dart' show asFirestoreDate;
 /// Application role stored in `users/{uid}.role`.
 ///
 /// Nobody can make themselves an administrator. The first one is set by hand in
-/// the Firebase Console, as documented in `docs/admin_setup.md`; after that an
-/// administrator can create further admin accounts (`AdminAccountService`).
+/// the Firebase Console, as documented in `docs/admin_setup.md`. The system has
+/// one administrator, who manages the categories.
 enum UserRole {
   student,
   admin;

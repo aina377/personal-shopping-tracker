@@ -87,9 +87,10 @@ versions of this document.
    Play. No iOS configuration is included and no iOS testing is claimed.
 7. **Account deletion:** a Google account has no password, so deletion
    re-authenticates through Google.
-8. **Admin provisioning:** the first admin role is set by hand in the Firebase
-   Console. An admin can then create another admin account from the Admin
-   Dashboard (**Add admin**), so the system is not limited to one admin.
+8. **Admin provisioning:** the system has one administrator, whose role is set
+   by hand in the Firebase Console. The administrator only manages the
+   categories and their own account, so the app has no screen for creating
+   another admin.
 9. **UCD014 in-use check:** the administrator may run a list query against
    `expenses` that returns at most one document. See section 4.6.
 

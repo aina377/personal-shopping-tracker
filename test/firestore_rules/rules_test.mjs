@@ -233,12 +233,12 @@ await check(
   () => updateDoc(doc(student, 'users', STUDENT), { displayName: 'Aina' }),
 );
 
-// ---- Adding another administrator --------------------------------------
+// ---- There is one administrator, so no one creates an admin profile ----
 const newAdminProfile = { role: 'admin', email: 'a2@test' };
 
 await check(
-  'admin CAN create the profile of a new admin',
-  'allow',
+  'admin CANNOT create the profile of another admin',
+  'deny',
   () => setDoc(doc(admin, 'users', 'admin-uid-2'), newAdminProfile),
 );
 
