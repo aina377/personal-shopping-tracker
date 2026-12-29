@@ -11,8 +11,9 @@ import '../widgets/ui/ui.dart';
 
 /// UCD019 Receive Budget Alert.
 ///
-/// Lists the budget alerts stored for the student, newest unread first, and
-/// lets the student mark them as read by tapping or swiping one, or all at
+/// Lists the budget alerts stored for the student, grouped by month with the
+/// newest first, each naming the item, category and date of the purchase that
+/// raised it, and lets the student mark them as read by tapping or swiping one, or all at
 /// once. The alerts themselves are
 /// raised by `BudgetAlertService` after an expense or budget change.
 class NotificationsPage extends StatefulWidget {
@@ -187,8 +188,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
       );
     }
 
-    final unread = notifications.where((n) => n.isUnread).toList();
-    final read = notifications.where((n) => !n.isUnread).toList();
+    final shown = _filter == _AlertFilter.unread
+        ? notifications.where((n) => n.isUnread).toList()
+        : notifications;
     final showUnreadOnly = _filter == _AlertFilter.unread;
 
     Widget tile(AppNotification notification, int index) => FadeSlideIn(
@@ -223,7 +225,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
           ),
         ),
         const SizedBox(height: 12),
-        if (unread.isNotEmpty)
+        if (unreadCount > 0)
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 16),
             child: Row(
@@ -249,12 +251,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
           )
         else
           const SizedBox(height: 6),
-        if (unread.isNotEmpty) ...[
-          const GroupLabel('New'),
-          const SizedBox(height: 10),
-          for (final notification in unread) tile(notification, index++),
-        ],
-        if (showUnreadOnly && unread.isEmpty)
+        if (showUnreadOnly && shown.isEmpty)
           const FadeSlideIn(
             child: EmptyState(
               icon: Icons.mark_email_read_rounded,
@@ -264,11 +261,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
               compact: true,
             ),
           ),
-        if (!showUnreadOnly && read.isNotEmpty) ...[
-          if (unread.isNotEmpty) const SizedBox(height: 10),
-          const GroupLabel('Earlier'),
+        for (final month in NotificationMonth.group(shown)) ...[
+          GroupLabel(month.label),
           const SizedBox(height: 10),
-          for (final notification in read) tile(notification, index++),
+          for (final notification in month.notifications)
+            tile(notification, index++),
+          const SizedBox(height: 10),
         ],
       ],
     );
@@ -680,6 +678,10 @@ class _AlertTile extends StatelessWidget {
                                   ),
                               ],
                             ),
+                            if (notification.periodLine != null) ...[
+                              const SizedBox(height: 4),
+                              _PeriodLine(notification.periodLine!),
+                            ],
                             const SizedBox(height: 4),
                             Text(
                               notification.message,
@@ -692,6 +694,12 @@ class _AlertTile extends StatelessWidget {
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
+                            if (notification.hasCause ||
+                                notification.hasPurchase ||
+                                notification.hasTopCategory) ...[
+                              const SizedBox(height: 8),
+                              _PurchaseDetails(notification: notification),
+                            ],
                             const SizedBox(height: 10),
                             Row(
                               children: [
@@ -771,6 +779,101 @@ class _AlertTile extends StatelessWidget {
         return false;
       },
       child: card,
+    );
+  }
+}
+
+/// Which budget the alert is about: weekly or monthly, and its dates.
+class _PeriodLine extends StatelessWidget {
+  const _PeriodLine(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(Icons.date_range_rounded, size: 14, color: AppColors.muted),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The purchase the alert came after, and the category that took the most of
+/// the budget period. Older alerts have neither, so nothing is drawn for them.
+class _PurchaseDetails extends StatelessWidget {
+  const _PurchaseDetails({required this.notification});
+
+  final AppNotification notification;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      color: AppColors.inkSoft,
+      fontSize: 13,
+      height: 1.45,
+      fontWeight: FontWeight.w500,
+    );
+    final bold = style.copyWith(
+      color: AppColors.ink,
+      fontWeight: FontWeight.w800,
+    );
+    final date = notification.expenseDate;
+    final category = notification.categoryName;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.primaryDeep.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (notification.hasCause)
+            Text(notification.causeText, style: style)
+          else if (notification.hasPurchase)
+            Text.rich(
+              TextSpan(
+                style: style,
+                children: [
+                  const TextSpan(text: 'This alert came after you saved '),
+                  TextSpan(text: notification.itemName, style: bold),
+                  if (category.isNotEmpty) TextSpan(text: ' ($category)'),
+                  if (date != null)
+                    TextSpan(text: ' on ${formatExpenseDate(date)}'),
+                  const TextSpan(text: '.'),
+                ],
+              ),
+            ),
+          if ((notification.hasCause || notification.hasPurchase) &&
+              notification.hasTopCategory)
+            const SizedBox(height: 4),
+          if (notification.hasTopCategory)
+            Text.rich(
+              TextSpan(
+                style: style,
+                children: [
+                  TextSpan(text: '${notification.topCategoryLead} '),
+                  TextSpan(text: notification.topCategoryName, style: bold),
+                  TextSpan(text: ', ${notification.topCategoryAmount}.'),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

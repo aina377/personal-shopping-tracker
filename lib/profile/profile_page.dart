@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../auth/auth_service.dart';
+import '../legal/terms_of_use.dart';
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
 import '../widgets/profile_avatar.dart';
@@ -309,6 +310,10 @@ class _ProfilePageState extends State<ProfilePage> {
               reveal(2, const GroupLabel('Appearance')),
               const SizedBox(height: 10),
               reveal(2, const _AppearancePicker()),
+              const SizedBox(height: 26),
+              reveal(2, const GroupLabel('About')),
+              const SizedBox(height: 10),
+              reveal(2, const _TermsCard()),
               const SizedBox(height: 26),
               reveal(
                 3,
@@ -1071,6 +1076,60 @@ class _DiagonalHalf extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_DiagonalHalf oldClipper) => false;
+}
+
+// ---------------------------------------------------------- terms of use
+
+class _TermsCard extends StatelessWidget {
+  const _TermsCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Terms of Use',
+      excludeSemantics: true,
+      child: SoftCard(
+        onTap: () => showTermsOfUse(context),
+        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+        child: Row(
+          children: [
+            const GradientIconTile(
+              icon: Icons.description_outlined,
+              colors: AppColors.sky,
+              size: 40,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Terms of Use',
+                    style: TextStyle(
+                      color: AppColors.ink,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'What the app keeps and how it may be used',
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------- sign out

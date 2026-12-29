@@ -113,6 +113,17 @@ Color spendingStatusColor(SpendingStatus status) {
   };
 }
 
+/// The status in words about the budget, for the month-by-month chart:
+/// "Within budget" is Safe, "Approaching budget" is Warning and "Over budget"
+/// is Exceeded. The thresholds are the ones in [SpendingStatus.evaluate].
+String spendingStatusBudgetLabel(SpendingStatus status) {
+  return switch (status) {
+    SpendingStatus.safe => 'Within budget',
+    SpendingStatus.warning => 'Approaching budget',
+    SpendingStatus.exceeded => 'Over budget',
+  };
+}
+
 /// Two-colour gradient for each status, for rings, bars and icon tiles.
 List<Color> spendingStatusGradient(SpendingStatus status) {
   return switch (status) {

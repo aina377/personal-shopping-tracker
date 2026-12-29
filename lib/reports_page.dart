@@ -2,10 +2,12 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import 'expense_detail_page.dart';
+import 'legal/terms_of_use.dart';
 import 'models/budget.dart';
 import 'models/budget_settings.dart';
 import 'models/expense.dart';
 import 'services/budget_service.dart';
+import 'services/budget_summary.dart';
 import 'services/expense_service.dart';
 import 'services/report_export_service.dart';
 import 'services/spending_report.dart';
@@ -73,6 +75,12 @@ class _ReportsPageState extends State<ReportsPage> {
   /// never shown because nothing can be recorded there yet.
   int _offset = 0;
 
+  /// Lets a tap on a month name on the chart scroll back up to the report.
+  final ScrollController _scroll = ScrollController();
+
+  /// The calendar year shown on the month-by-month chart. Null is this year.
+  int? _chartYear;
+
   /// The report on screen, kept for the export action in the app bar.
   SpendingReport? _currentReport;
   bool _exporting = false;
@@ -98,6 +106,28 @@ class _ReportsPageState extends State<ReportsPage> {
       // land somewhere meaningless.
       _offset = 0;
     });
+  }
+
+  /// Opens the monthly report of [month] in [year] and scrolls up to it.
+  void _openMonth(int year, int month) {
+    final now = DateTime.now();
+    setState(() {
+      _selectedPeriod = BudgetPeriod.monthly;
+      _offset = -((now.year * 12 + now.month) - (year * 12 + month));
+    });
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
   }
 
   Future<void> _export(ReportExportFormat format) async {
@@ -289,12 +319,15 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   Widget _page({Widget? hero, required List<Widget> slivers}) {
-    return AuroraScrollPage(
-      title: 'Reports',
-      overline: 'Insights',
-      trailing: _exportButton(),
-      hero: hero,
-      slivers: slivers,
+    return PrimaryScrollController(
+      controller: _scroll,
+      child: AuroraScrollPage(
+        title: 'Reports',
+        overline: 'Insights',
+        trailing: _exportButton(),
+        hero: hero,
+        slivers: slivers,
+      ),
     );
   }
 
@@ -365,7 +398,12 @@ class _ReportsPageState extends State<ReportsPage> {
                 );
                 _currentReport = report;
 
-                return _buildReport(report);
+                return _buildReport(
+                  report,
+                  expenseSnapshot.data!,
+                  budgetSnapshot.data!,
+                  settingsSnapshot.data?.activeBudgetId,
+                );
               },
             );
           },
@@ -374,7 +412,12 @@ class _ReportsPageState extends State<ReportsPage> {
     );
   }
 
-  Widget _buildReport(SpendingReport report) {
+  Widget _buildReport(
+    SpendingReport report,
+    List<Expense> allExpenses,
+    List<Budget> budgets,
+    String? activeBudgetId,
+  ) {
     final periodNoun = report.period == BudgetPeriod.weekly ? 'week' : 'month';
     final highest = report.highestCategory;
 
@@ -397,6 +440,11 @@ class _ReportsPageState extends State<ReportsPage> {
       slivers: [
         SliverList.list(
           children: [
+            const FadeSlideIn(
+              delay: Duration(milliseconds: 60),
+              child: RecordingReminder(),
+            ),
+            const SizedBox(height: 14),
             FadeSlideIn(
               delay: const Duration(milliseconds: 80),
               child: Row(
@@ -450,6 +498,38 @@ class _ReportsPageState extends State<ReportsPage> {
                 child: report.isEmpty
                     ? const _NoReportData()
                     : _TrendChart(buckets: report.buckets, total: report.total),
+              ),
+            ),
+            const SizedBox(height: 30),
+            const SectionHeader(
+              'Spending by month',
+              subtitle:
+                  'Tap a bar for the amount. Tap a month name to open its '
+                  'report.',
+            ),
+            const SizedBox(height: 12),
+            FadeSlideIn(
+              delay: const Duration(milliseconds: 230),
+              child: _MonthChartCard(
+                year: _chartYear ?? DateTime.now().year,
+                buckets: monthlyBuckets(
+                  year: _chartYear ?? DateTime.now().year,
+                  expenses: allExpenses,
+                  budgets: budgets,
+                  activeBudgetId: activeBudgetId,
+                ),
+                onOpenMonth: (month) =>
+                    _openMonth(_chartYear ?? DateTime.now().year, month),
+                onPreviousYear: () => setState(
+                  () => _chartYear = (_chartYear ?? DateTime.now().year) - 1,
+                ),
+                onNextYear:
+                    (_chartYear ?? DateTime.now().year) >= DateTime.now().year
+                    ? null
+                    : () => setState(
+                        () => _chartYear =
+                            (_chartYear ?? DateTime.now().year) + 1,
+                      ),
               ),
             ),
             const SizedBox(height: 30),
@@ -906,10 +986,25 @@ class _ChartCard extends StatelessWidget {
 /// One series (amount spent) per day or week, in the app's primary colour,
 /// with a dashed line at the average so a heavy day stands out.
 class _TrendChart extends StatelessWidget {
-  const _TrendChart({required this.buckets, required this.total});
+  const _TrendChart({
+    required this.buckets,
+    required this.total,
+    this.showAverage = true,
+    this.onMonthTap,
+  });
 
   final List<SpendingBucket> buckets;
   final double total;
+
+  /// Set on the month-by-month chart: the names are drawn upright from the
+  /// bottom up so twelve of them fit, each opens that month's report, and the
+  /// tooltip and colours follow the budget status of the month.
+  final ValueChanged<int>? onMonthTap;
+  bool get _monthly => onMonthTap != null;
+
+  /// Off on the month-by-month chart, where months still to come are empty
+  /// and would drag an average down.
+  final bool showAverage;
 
   @override
   Widget build(BuildContext context) {
@@ -920,7 +1015,9 @@ class _TrendChart extends StatelessWidget {
     // Head-room above the tallest bar, in four readable steps.
     final step = maxTotal <= 0 ? 2.5 : _niceStep(maxTotal * 1.1 / 4);
     final top = step * 4;
-    final average = buckets.isEmpty ? 0.0 : total / buckets.length;
+    final average = !showAverage || buckets.isEmpty
+        ? 0.0
+        : total / buckets.length;
     final averageColor = AppColors.isDark
         ? AppColors.pink
         : const Color(0xFFDB2777);
@@ -988,21 +1085,36 @@ class _TrendChart extends StatelessWidget {
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                reservedSize: 26,
+                reservedSize: _monthly ? 46 : 26,
                 getTitlesWidget: (value, meta) {
                   final index = value.toInt();
                   if (index < 0 || index >= buckets.length) {
                     return const SizedBox.shrink();
                   }
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 7),
-                    child: Text(
-                      buckets[index].label,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.inkSoft,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  final bucket = buckets[index];
+                  final future = bucket.start.isAfter(DateTime.now());
+                  final label = Text(
+                    bucket.label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: future ? AppColors.muted : AppColors.inkSoft,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  );
+                  if (!_monthly) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 7),
+                      child: label,
+                    );
+                  }
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: future
+                        ? null
+                        : () => onMonthTap!(bucket.start.month),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
+                      child: RotatedBox(quarterTurns: 3, child: label),
                     ),
                   );
                 },
@@ -1010,6 +1122,10 @@ class _TrendChart extends StatelessWidget {
             ),
           ),
           barTouchData: BarTouchData(
+            // A touch anywhere in a bar's column counts, not only on the
+            // coloured part, so a short or empty bar can still be tapped.
+            allowTouchBarBackDraw: true,
+            touchExtraThreshold: const EdgeInsets.symmetric(horizontal: 6),
             touchTooltipData: BarTouchTooltipData(
               getTooltipColor: (group) =>
                   AppColors.isDark ? AppColors.surfaceHigh : AppColors.ink,
@@ -1024,8 +1140,17 @@ class _TrendChart extends StatelessWidget {
                     ? formatExpenseDate(bucket.start)
                     : '${formatExpenseDate(bucket.start)} - '
                           '${formatExpenseDate(bucket.end)}';
+                final budget = bucket.budgetAmount;
+                final status = bucket.status;
+                final budgetLine = !_monthly
+                    ? ''
+                    : budget == null || status == null
+                    ? '\nNo budget set'
+                    : '\nBudget RM ${budget.toStringAsFixed(2)} · '
+                          '${BudgetSummary(budgetAmount: budget, totalSpent: bucket.total).roundedPercentUsed}'
+                          '% used\n${spendingStatusBudgetLabel(status)}';
                 return BarTooltipItem(
-                  '$range\nRM ${bucket.total.toStringAsFixed(2)}',
+                  '$range\nRM ${bucket.total.toStringAsFixed(2)}$budgetLine',
                   const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
@@ -1047,7 +1172,16 @@ class _TrendChart extends StatelessWidget {
                     gradient: LinearGradient(
                       begin: Alignment.bottomCenter,
                       end: Alignment.topCenter,
-                      colors: maxTotal > 0 && buckets[index].total == maxTotal
+                      colors: buckets[index].status != null
+                          ? spendingStatusGradient(buckets[index].status!)
+                          : _monthly
+                          // A month with no budget has no status, so it is
+                          // grey and cannot be mistaken for Safe.
+                          ? [
+                              AppColors.muted.withValues(alpha: 0.75),
+                              AppColors.muted.withValues(alpha: 0.35),
+                            ]
+                          : maxTotal > 0 && buckets[index].total == maxTotal
                           ? const [Color(0xFF7C3AED), Color(0xFFF0ABFC)]
                           : const [Color(0xFF6366F1), Color(0xFFC4B5FD)],
                     ),
@@ -1342,6 +1476,137 @@ class _ReportError extends StatelessWidget {
       icon: Icons.cloud_off_rounded,
       title: 'Unable to load report. Please try again.',
       colors: AppColors.rose,
+    );
+  }
+}
+
+/// Twelve bars, one per month of a year, with arrows to move between years.
+/// A month with a monthly budget is coloured by its spending status (Safe,
+/// Warning or Exceeded), the same as the dashboard and the budget alerts.
+class _MonthChartCard extends StatelessWidget {
+  const _MonthChartCard({
+    required this.year,
+    required this.buckets,
+    required this.onPreviousYear,
+    required this.onNextYear,
+    required this.onOpenMonth,
+  });
+
+  final int year;
+  final List<SpendingBucket> buckets;
+  final ValueChanged<int> onOpenMonth;
+  final VoidCallback onPreviousYear;
+
+  /// Null on the current year; the future has nothing to show.
+  final VoidCallback? onNextYear;
+
+  @override
+  Widget build(BuildContext context) {
+    final yearTotal = buckets.fold<double>(0, (sum, b) => sum + b.total);
+
+    Widget dot(List<Color> colors, String label) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: colors),
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            color: AppColors.inkSoft,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+
+    return _ChartCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Previous year',
+                onPressed: onPreviousYear,
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      '$year',
+                      style: TextStyle(
+                        color: AppColors.ink,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'Total RM ${yearTotal.toStringAsFixed(2)}',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Next year',
+                onPressed: onNextYear,
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (yearTotal <= 0)
+            const _NoReportData()
+          else ...[
+            _TrendChart(
+              buckets: buckets,
+              total: yearTotal,
+              showAverage: false,
+              onMonthTap: onOpenMonth,
+            ),
+            const SizedBox(height: 12),
+            // All three colours are always listed, so the colours can be read
+            // before any month has gone over.
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                for (final status in SpendingStatus.values)
+                  dot(
+                    spendingStatusGradient(status),
+                    '${spendingStatusBudgetLabel(status)} (${status.label})',
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Warning starts at '
+              '${(SpendingStatus.warningRatio * 100).round()}% of the budget. '
+              'Over budget means above 100%.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppColors.muted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

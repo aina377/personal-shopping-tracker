@@ -28,12 +28,80 @@ class SpendingBucket {
     required this.start,
     required this.end,
     required this.total,
+    this.budgetAmount,
   });
 
   final String label;
   final DateTime start;
   final DateTime end;
   final double total;
+
+  /// The budget of this bucket's period, only on the month-by-month chart
+  /// and only when a monthly budget was set for that month.
+  final double? budgetAmount;
+
+  /// Safe, Warning or Exceeded, by the same rule as the dashboard and the
+  /// budget alerts. Null when there is no budget to compare with.
+  SpendingStatus? get status {
+    final budget = budgetAmount;
+    if (budget == null) return null;
+    return SpendingStatus.evaluate(totalSpending: total, budgetAmount: budget);
+  }
+
+  bool get isOverBudget => status == SpendingStatus.exceeded;
+}
+
+/// One bar per month of [year], January to December, for the month-by-month
+/// chart on the Reports screen. Expenses are matched by purchase day, the same
+/// as the weekly and monthly reports, so a month here always agrees with its
+/// monthly report. A month with a monthly budget carries it, so the chart can
+/// mark the months that went over.
+List<SpendingBucket> monthlyBuckets({
+  required int year,
+  required Iterable<Expense> expenses,
+  Iterable<Budget> budgets = const <Budget>[],
+  String? activeBudgetId,
+}) {
+  const names = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final totals = List<double>.filled(12, 0);
+  for (final expense in expenses) {
+    final day = expense.purchaseDay;
+    if (day.year == year) totals[day.month - 1] += expense.totalAmount;
+  }
+  return List<SpendingBucket>.unmodifiable([
+    for (var month = 1; month <= 12; month++)
+      () {
+        final range = BudgetRange.forPeriod(
+          BudgetPeriod.monthly,
+          DateTime(year, month),
+        );
+        return SpendingBucket(
+          label: names[month - 1],
+          start: range.start,
+          end: range.end,
+          total: totals[month - 1],
+          budgetAmount: Budget.budgetForRange(
+            budgets,
+            BudgetPeriod.monthly,
+            range,
+            activeBudgetId: activeBudgetId,
+          )?.amount,
+        );
+      }(),
+  ]);
 }
 
 /// UCD024 View Reports: the figures for one weekly or monthly period.

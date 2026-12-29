@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../legal/terms_of_use.dart';
 import '../models/budget.dart';
 import '../models/expense.dart';
 import '../models/user_profile.dart';
@@ -129,6 +130,11 @@ class StudentDashboardView extends StatelessWidget {
                       const SizedBox(height: 26),
                     ] else
                       const SizedBox(height: 6),
+                    const FadeSlideIn(
+                      delay: Duration(milliseconds: 280),
+                      child: RecordingReminder(),
+                    ),
+                    const SizedBox(height: 26),
                     const FadeSlideIn(
                       delay: Duration(milliseconds: 300),
                       child: SectionHeader(

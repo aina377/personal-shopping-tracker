@@ -44,6 +44,35 @@ class BudgetShortfall {
 class BudgetRules {
   const BudgetRules._();
 
+  /// The quick amounts offered in the budget form: four, none of them below
+  /// [minimum].
+  ///
+  /// With no minimum these are the usual amounts. With one, the first is the
+  /// minimum itself, then the usual amounts above it, then round amounts above
+  /// those until there are four, so a student can pick the lowest allowed
+  /// budget or something higher in one tap and never sees one that would be
+  /// refused.
+  static List<double> suggestedAmounts(
+    BudgetPeriod period,
+    BudgetMinimum minimum,
+  ) {
+    final usual = period == BudgetPeriod.weekly
+        ? const [50.0, 100.0, 150.0, 200.0]
+        : const [200.0, 300.0, 500.0, 800.0];
+    if (!minimum.applies) return usual;
+
+    // The step used to fill up the list once the usual amounts run out.
+    final step = period == BudgetPeriod.weekly ? 50.0 : 100.0;
+    final amounts = <double>[
+      minimum.amount,
+      ...usual.where((amount) => amount > minimum.amount),
+    ];
+    while (amounts.length < usual.length) {
+      amounts.add((amounts.last ~/ step + 1) * step);
+    }
+    return amounts.take(usual.length).toList();
+  }
+
   /// The number of weeks a calendar month spans.
   ///
   /// Counted as the rows of the month in a calendar whose week starts on

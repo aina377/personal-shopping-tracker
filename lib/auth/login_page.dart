@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../legal/terms_of_use.dart';
 import '../widgets/ui/ui.dart';
 import 'auth_service.dart';
 import 'auth_widgets.dart';
@@ -221,7 +222,12 @@ class _LoginPageState extends State<LoginPage> {
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
+          const FadeSlideIn(
+            delay: Duration(milliseconds: 310),
+            child: TermsNotice(),
+          ),
+          const SizedBox(height: 14),
           const FadeSlideIn(
             delay: Duration(milliseconds: 340),
             child: AuthFooter(),

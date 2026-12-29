@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/app_notification.dart';
+import '../models/budget.dart';
 
 /// Data access for budget alerts (SDD NotificationDA).
 ///
@@ -73,6 +74,14 @@ class NotificationService {
     required String message,
     required String budgetId,
     required DateTime budgetPeriodStart,
+    String itemName = '',
+    String categoryName = '',
+    DateTime? expenseDate,
+    BudgetPeriod? budgetPeriod,
+    DateTime? budgetPeriodEnd,
+    String topCategoryName = '',
+    double topCategoryTotal = 0,
+    String causeText = '',
   }) async {
     final document = _notifications.doc();
     await document.set(<String, dynamic>{
@@ -84,6 +93,17 @@ class NotificationService {
       'budgetId': budgetId,
       'budgetPeriodStart': Timestamp.fromDate(budgetPeriodStart),
       'createdAt': FieldValue.serverTimestamp(),
+      if (itemName.isNotEmpty) 'itemName': itemName,
+      if (categoryName.isNotEmpty) 'categoryName': categoryName,
+      if (expenseDate != null) 'expenseDate': Timestamp.fromDate(expenseDate),
+      if (budgetPeriod != null) 'budgetPeriod': budgetPeriod.storageValue,
+      if (budgetPeriodEnd != null)
+        'budgetPeriodEnd': Timestamp.fromDate(budgetPeriodEnd),
+      if (causeText.isNotEmpty) 'causeText': causeText,
+      if (topCategoryName.isNotEmpty) ...{
+        'topCategoryName': topCategoryName,
+        'topCategoryTotal': topCategoryTotal,
+      },
     });
     return document.id;
   }

@@ -37,7 +37,7 @@ class LocalPushNotificationService implements PushNotificationService {
   /// budget alert instead of appearing a second time.
   static const int _notificationId = 0;
 
-  static NotificationDetails _alertDetails(String alertId) {
+  static NotificationDetails _alertDetails(String alertId, String message) {
     return NotificationDetails(
       android: AndroidNotificationDetails(
         channelId,
@@ -47,6 +47,9 @@ class LocalPushNotificationService implements PushNotificationService {
         importance: Importance.high,
         priority: Priority.high,
         tag: alertId,
+        // The alert has several lines (budget period, status, purchase), so
+        // the expanded notification shows all of them instead of one line.
+        styleInformation: BigTextStyleInformation(message),
         // Replacing an alert that is already showing must not ring again.
         onlyAlertOnce: true,
         // Without this Android treats the alert as PRIVATE, and a phone whose
@@ -133,11 +136,16 @@ class LocalPushNotificationService implements PushNotificationService {
   }) async {
     try {
       await initialise();
+      // Only the newest alert stays in the tray. Once three or four alerts
+      // from the app are waiting there, Android groups them under one summary
+      // and stops popping up new ones, so every alert after the first few
+      // arrived silently. Older alerts are still on the Notifications page.
+      await _plugin.cancelAll();
       await _plugin.show(
         id: _notificationId,
         title: title,
         body: message,
-        notificationDetails: _alertDetails(alertId),
+        notificationDetails: _alertDetails(alertId, message),
       );
     } catch (error, stackTrace) {
       debugPrint('Unable to show the budget alert: $error\n$stackTrace');

@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -281,6 +282,114 @@ void main() {
     expect(find.text('Spending by day'), findsOneWidget);
   });
 
+  testWidgets('Reports charts spending month by month for a year', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      ReportsPage(
+        studentId: 'u1',
+        budgetsStream: Stream.value(const <Budget>[]),
+        budgetSettingsStream: Stream.value(null),
+        expensesStream: Stream.value([
+          _expense('a', 'Lunch', 12, 0),
+          _expense('b', 'Old lunch', 30, 70),
+        ]),
+      ),
+    );
+
+    await tester.scrollUntilVisible(
+      find.text('Spending by month'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Spending by month'), findsOneWidget);
+    expect(find.text('${_now.year}'), findsOneWidget);
+
+    // A bar can be tapped anywhere in its column, so a short or empty month
+    // still shows its amount.
+    final charts = tester.widgetList<BarChart>(find.byType(BarChart)).toList();
+    expect(charts, isNotEmpty);
+    for (final chart in charts) {
+      expect(chart.data.barTouchData.allowTouchBarBackDraw, isTrue);
+    }
+    expect(find.text('Next year'), findsNothing);
+
+    // The three status colours are always explained, with the thresholds.
+    for (final label in [
+      'Within budget (Safe)',
+      'Approaching budget (Warning)',
+      'Over budget (Exceeded)',
+    ]) {
+      await tester.ensureVisible(find.text(label));
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(
+      find.text(
+        'Warning starts at 80% of the budget. Over budget means above 100%.',
+      ),
+      findsOneWidget,
+    );
+
+    // The year can be stepped back, and the next arrow then comes back.
+    await tester.ensureVisible(find.byTooltip('Previous year'));
+    await tester.tap(find.byTooltip('Previous year'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('${_now.year - 1}'), findsOneWidget);
+    expect(find.text('Total RM 0.00'), findsOneWidget);
+  });
+
+  testWidgets('Reports opens a month when its name on the chart is tapped', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      ReportsPage(
+        studentId: 'u1',
+        budgetsStream: Stream.value(const <Budget>[]),
+        budgetSettingsStream: Stream.value(null),
+        expensesStream: Stream.value([_expense('a', 'Lunch', 12, 0)]),
+      ),
+    );
+    const names = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct',
+      'Nov', 'Dec', //
+    ];
+
+    await tester.tap(find.text('Weekly'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('This week'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Spending by month'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text(names[_now.month - 1]));
+    await tester.pump();
+    await tester.tap(find.text(names[_now.month - 1]));
+    // The scroll animation starts on the frame after the tap.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+
+    // Back on the monthly report of the month tapped, scrolled up to it.
+    expect(find.text('This month'), findsOneWidget);
+
+    if (_now.month >= 3) {
+      await tester.scrollUntilVisible(
+        find.text('Spending by month'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Jan'));
+      await tester.pump();
+      await tester.tap(find.text('Jan'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.text('${_now.month - 1} months ago'), findsOneWidget);
+    }
+  });
+
   testWidgets('Add Expense previews the total as it is typed', (tester) async {
     await _open(
       tester,
@@ -337,14 +446,32 @@ void main() {
 
     expect(find.text('1 unread alert'), findsOneWidget);
 
+    const names = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
     final scrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
-      find.text('EARLIER'),
+      find.text('Budget Warning B'),
       200,
       scrollable: scrollable,
     );
     await tester.pump();
-    expect(find.text('NEW'), findsOneWidget);
+    // Both alerts were raised this month, so they sit under one month heading.
+    expect(
+      find.text('${names[_now.month - 1].toUpperCase()} ${_now.year}'),
+      findsOneWidget,
+    );
     expect(find.text('Budget Warning B'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Unread  1'));

@@ -6,6 +6,7 @@ import 'models/budget.dart';
 import 'models/budget_settings.dart';
 import 'models/expense.dart';
 import 'models/fixed_expense.dart';
+import 'services/budget_alert_service.dart';
 import 'services/budget_rules.dart';
 import 'services/budget_service.dart';
 import 'services/budget_summary.dart';
@@ -127,15 +128,17 @@ class _BudgetPageState extends State<BudgetPage> {
                 now: now,
                 activeBudgetId: settings?.activeBudgetId,
               );
-              final suggestions = selectedPeriod == BudgetPeriod.weekly
-                  ? const [50, 100, 150, 200]
-                  : const [200, 300, 500, 800];
               final typed = double.tryParse(amountController.text.trim());
               final minimum = _minimumFor(
                 selectedPeriod,
                 budgets,
                 settings: settings,
                 now: now,
+              );
+              // Never an amount below the minimum: the first is the minimum.
+              final suggestions = BudgetRules.suggestedAmounts(
+                selectedPeriod,
+                minimum,
               );
 
               return SingleChildScrollView(
@@ -234,20 +237,18 @@ class _BudgetPageState extends State<BudgetPage> {
                         runSpacing: 8,
                         children: [
                           for (final amount in suggestions)
-                            Opacity(
-                              // A suggestion below the minimum cannot be used.
-                              opacity: amount < minimum.amount ? 0.4 : 1,
-                              child: _AmountChip(
-                                amount: amount,
-                                selected: typed == amount.toDouble(),
-                                onTap: saving || amount < minimum.amount
-                                    ? null
-                                    : () => setSheetState(
-                                        () => amountController.text = amount
-                                            .toDouble()
-                                            .toStringAsFixed(2),
-                                      ),
-                              ),
+                            _AmountChip(
+                              amount: amount,
+                              isMinimum:
+                                  minimum.applies &&
+                                  amount == suggestions.first,
+                              selected: typed == amount,
+                              onTap: saving
+                                  ? null
+                                  : () => setSheetState(
+                                      () => amountController.text = amount
+                                          .toStringAsFixed(2),
+                                    ),
                             ),
                         ],
                       ),
@@ -324,6 +325,19 @@ class _BudgetPageState extends State<BudgetPage> {
                               existingBudget: activeBudget,
                             );
                             if (context.mounted) Navigator.pop(context);
+
+                            // UCD019: a lower budget can put the student in
+                            // Warning or Exceeded at once. The budget is
+                            // saved, so a failed alert is not a failed save.
+                            unawaited(
+                              _alertAfter(
+                                AlertCause.budgetSaved(
+                                  period: selectedPeriod,
+                                  amount: amount,
+                                  isNew: activeBudget == null,
+                                ),
+                              ),
+                            );
 
                             // A higher weekly budget can leave the monthly one
                             // too low, so it is checked once this one is saved.
@@ -436,9 +450,23 @@ class _BudgetPageState extends State<BudgetPage> {
     }
   }
 
+  late final BudgetAlertService _alertService = BudgetAlertService();
+
+  /// Raises the budget alert after a budget change. Never throws: the change
+  /// itself already succeeded.
+  Future<void> _alertAfter(AlertCause cause) async {
+    try {
+      await _alertService.evaluate(studentId: widget.studentId, cause: cause);
+    } catch (_) {
+      // The alerts catch up the next time an expense is saved.
+    }
+  }
+
   Future<void> _showOnDashboard(Budget budget) async {
     try {
       await _budgetService.setActiveBudget(budget);
+      // Another budget can be in a different status, so the alert is checked.
+      unawaited(_alertAfter(AlertCause.activeBudgetChanged(budget.period)));
       if (!mounted) return;
       showAppMessage(
         context,
@@ -1313,9 +1341,13 @@ class _AmountChip extends StatelessWidget {
     required this.amount,
     required this.selected,
     required this.onTap,
+    this.isMinimum = false,
   });
 
-  final int amount;
+  final double amount;
+
+  /// The lowest amount the budget may be, marked "min".
+  final bool isMinimum;
   final bool selected;
   final VoidCallback? onTap;
 
@@ -1342,7 +1374,8 @@ class _AmountChip extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Text(
-                'RM $amount',
+                'RM ${amount == amount.roundToDouble() ? amount.toStringAsFixed(0) : amount.toStringAsFixed(2)}'
+                '${isMinimum ? ' (min)' : ''}',
                 style: TextStyle(
                   color: selected ? Colors.white : AppColors.inkSoft,
                   fontSize: 13,
