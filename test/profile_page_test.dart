@@ -20,7 +20,9 @@ final _profile = UserProfile(
 Future<void> _openProfile(
   WidgetTester tester, {
   Future<void> Function()? signOut,
+  UserProfile? profile,
 }) async {
+  final shown = profile ?? _profile;
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.6;
   addTearDown(tester.view.reset);
@@ -39,8 +41,8 @@ Future<void> _openProfile(
   navigator.currentState!.push(
     MaterialPageRoute<void>(
       builder: (_) => ProfilePage(
-        profile: _profile,
-        profileStream: Stream.value(_profile),
+        profile: shown,
+        profileStream: Stream.value(shown),
         hasPassword: true,
         signOut: signOut ?? () async {},
       ),
@@ -64,6 +66,37 @@ void main() {
   tearDown(() {
     AppAppearance.instance.value = ThemeMode.system;
     AppColors.usePalette(AppPalette.light);
+  });
+
+  testWidgets('a student sees the Terms of Use card, an admin sees the Administrator Terms', (
+    tester,
+  ) async {
+    await _openProfile(tester);
+    await tester.scrollUntilVisible(
+      find.text('Terms of Use'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Terms of Use'), findsOneWidget);
+
+    final admin = UserProfile(
+      uid: 'a1',
+      email: 'admin@example.com',
+      displayName: 'Admin',
+      username: 'admin1',
+      role: UserRole.admin,
+      createdAt: DateTime(2026, 11, 24),
+      updatedAt: DateTime(2026, 11, 24),
+    );
+    await _openProfile(tester, profile: admin);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -3000));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Terms of Use'), findsNothing);
+    expect(find.text('Administrator Terms'), findsOneWidget);
+    await tester.tap(find.text('Administrator Terms'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.text('1. Your role'), findsOneWidget);
+    expect(find.text('2. Student data stays private'), findsOneWidget);
   });
 
   testWidgets('signing out from the account page returns to the first screen', (

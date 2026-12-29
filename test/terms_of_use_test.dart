@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:personal_shopping_tracker/auth/login_page.dart';
-import 'package:personal_shopping_tracker/auth/register_page.dart';
 import 'package:personal_shopping_tracker/legal/terms_of_use.dart';
 import 'package:personal_shopping_tracker/widgets/ui/ui.dart';
 
@@ -71,41 +69,5 @@ void main() {
     await tester.tap(find.byType(RecordingReminder));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     expect(find.byType(TermsOfUsePage), findsOneWidget);
-  });
-
-  testWidgets('the login page links to the terms before signing in', (
-    tester,
-  ) async {
-    await _show(tester, const LoginPage());
-    await tester.ensureVisible(find.text('Terms of Use'));
-    await tester.tap(find.text('Terms of Use'));
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
-    expect(find.byType(TermsOfUsePage), findsOneWidget);
-  });
-
-  testWidgets('Create account needs the Terms of Use to be agreed', (
-    tester,
-  ) async {
-    await _show(tester, const RegisterPage());
-    await tester.enterText(find.byType(TextFormField).at(0), 'student_one');
-    await tester.enterText(find.byType(TextFormField).at(1), 'a@b.com');
-    await tester.enterText(find.byType(TextFormField).at(2), 'secret12');
-    await tester.enterText(find.byType(TextFormField).at(3), 'secret12');
-
-    await tester.ensureVisible(find.text('Create account').last);
-    await tester.tap(find.text('Create account').last);
-    await tester.pump();
-
-    expect(
-      find.text('Please agree to the Terms of Use to create your account.'),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.byType(Checkbox));
-    await tester.pump();
-    expect(
-      find.text('Please agree to the Terms of Use to create your account.'),
-      findsNothing,
-    );
   });
 }

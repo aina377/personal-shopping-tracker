@@ -133,21 +133,71 @@ const List<TermsSection> termsOfUseSections = <TermsSection>[
   ),
 ];
 
+/// The terms for the administrator. The administrator only manages the
+/// categories and their own account, so these are short and about that.
+const List<TermsSection> administratorTermsSections = <TermsSection>[
+  TermsSection(
+    'Your role',
+    'You manage the expense categories and your own account. You do not '
+        'manage students\' accounts or records.',
+  ),
+  TermsSection(
+    'Student data stays private',
+    'You must not try to read, copy or share any student\'s expenses, '
+        'receipts, budgets or notifications. The app only lets you check '
+        'whether a category is still in use.',
+  ),
+  TermsSection(
+    'Managing categories',
+    'Add, rename or delete a category with care. A category that students '
+        'still use cannot be deleted, and a change affects every student.',
+  ),
+  TermsSection(
+    'Your account',
+    'Keep your password to yourself and sign out on a phone that is not '
+        'yours. An administrator account cannot be deleted from the app.',
+  ),
+  TermsSection(
+    'Changes to these terms',
+    'These terms may be updated. The date at the top shows when they last '
+        'changed.',
+  ),
+];
+
 /// Opens the Terms of Use page.
 void showTermsOfUse(BuildContext context) {
   Navigator.of(context)
       .push(MaterialPageRoute<void>(builder: (_) => const TermsOfUsePage()));
 }
 
-/// The Terms of Use, reachable before sign-in (login and Create account) and
-/// from Profile once signed in.
+/// Opens the Administrator Terms page.
+void showAdministratorTerms(BuildContext context) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => const TermsOfUsePage(
+        title: 'Administrator Terms',
+        sections: administratorTermsSections,
+      ),
+    ),
+  );
+}
+
+/// The Terms of Use, shown in the introduction before sign-in and from Profile
+/// once signed in. The administrator's own terms use the same page.
 class TermsOfUsePage extends StatelessWidget {
-  const TermsOfUsePage({super.key});
+  const TermsOfUsePage({
+    this.title = 'Terms of Use',
+    this.sections = termsOfUseSections,
+    super.key,
+  });
+
+  final String title;
+  final List<TermsSection> sections;
 
   @override
   Widget build(BuildContext context) {
     return AuroraScrollPage(
-      title: 'Terms of Use',
+      title: title,
       overline: 'Please read',
       animate: false,
       slivers: [
@@ -162,13 +212,13 @@ class TermsOfUsePage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
-            for (var i = 0; i < termsOfUseSections.length; i++) ...[
+            for (var i = 0; i < sections.length; i++) ...[
               SoftCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${i + 1}. ${termsOfUseSections[i].title}',
+                      '${i + 1}. ${sections[i].title}',
                       style: TextStyle(
                         color: AppColors.ink,
                         fontSize: 15,
@@ -176,7 +226,7 @@ class TermsOfUsePage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    _TermsBody(termsOfUseSections[i].body),
+                    _TermsBody(sections[i].body),
                   ],
                 ),
               ),
@@ -247,92 +297,6 @@ class TermsLink extends StatelessWidget {
           decorationColor: linkColor,
         ),
       ),
-    );
-  }
-}
-
-/// The notice under the login form: signing in, with email or Google, means
-/// the student accepts the terms.
-class TermsNotice extends StatelessWidget {
-  const TermsNotice({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      color: Colors.white.withValues(alpha: 0.75),
-      fontSize: 12.5,
-      fontWeight: FontWeight.w600,
-    );
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text('By signing in you agree to the ', style: style),
-        const TermsLink(color: AppColors.spark),
-      ],
-    );
-  }
-}
-
-/// The tick box on Create account. The student cannot register without it.
-class TermsCheckbox extends StatelessWidget {
-  const TermsCheckbox({
-    required this.value,
-    required this.onChanged,
-    this.showError = false,
-    super.key,
-  });
-
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  final bool showError;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Checkbox(
-              value: value,
-              onChanged: (checked) => onChanged(checked ?? false),
-              visualDensity: VisualDensity.compact,
-            ),
-            Expanded(
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  GestureDetector(
-                    onTap: () => onChanged(!value),
-                    child: Text(
-                      'I have read and agree to the ',
-                      style: TextStyle(
-                        color: AppColors.inkSoft,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const TermsLink(),
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (showError && !value)
-          Padding(
-            padding: const EdgeInsets.only(left: 12, top: 2),
-            child: Text(
-              'Please agree to the Terms of Use to create your account.',
-              style: TextStyle(
-                color: AppColors.dangerText,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

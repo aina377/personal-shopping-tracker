@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../intro/intro_page.dart';
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
 import '../widgets/ui/ui.dart';
@@ -72,7 +73,9 @@ class _AuthGateState extends State<AuthGate> {
 
         final User? user = snapshot.data;
         if (user == null) {
-          return const LoginPage();
+          // First launch on this phone: the introduction and the Terms of Use
+          // come before Log in and Create account.
+          return const IntroGate(child: LoginPage());
         }
 
         return StreamBuilder<UserProfile?>(

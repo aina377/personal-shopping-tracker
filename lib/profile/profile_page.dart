@@ -311,9 +311,11 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(height: 10),
               reveal(2, const _AppearancePicker()),
               const SizedBox(height: 26),
+              // Students read the Terms of Use; the administrator reads the
+              // shorter Administrator Terms.
               reveal(2, const GroupLabel('About')),
               const SizedBox(height: 10),
-              reveal(2, const _TermsCard()),
+              reveal(2, _TermsCard(isAdmin: profile.isAdmin)),
               const SizedBox(height: 26),
               reveal(
                 3,
@@ -1081,16 +1083,20 @@ class _DiagonalHalf extends CustomClipper<Path> {
 // ---------------------------------------------------------- terms of use
 
 class _TermsCard extends StatelessWidget {
-  const _TermsCard();
+  const _TermsCard({required this.isAdmin});
+
+  final bool isAdmin;
 
   @override
   Widget build(BuildContext context) {
+    final title = isAdmin ? 'Administrator Terms' : 'Terms of Use';
     return Semantics(
       button: true,
-      label: 'Terms of Use',
+      label: title,
       excludeSemantics: true,
       child: SoftCard(
-        onTap: () => showTermsOfUse(context),
+        onTap: () =>
+            isAdmin ? showAdministratorTerms(context) : showTermsOfUse(context),
         padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
         child: Row(
           children: [
@@ -1105,7 +1111,7 @@ class _TermsCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Terms of Use',
+                    title,
                     style: TextStyle(
                       color: AppColors.ink,
                       fontSize: 15,
@@ -1114,7 +1120,9 @@ class _TermsCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'What the app keeps and how it may be used',
+                    isAdmin
+                        ? 'Your role and how student data is protected'
+                        : 'What the app keeps and how it may be used',
                     style: TextStyle(
                       color: AppColors.muted,
                       fontSize: 12,

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../legal/terms_of_use.dart';
 import '../services/profile_service.dart';
 import '../utils/username.dart';
 import '../widgets/password_strength.dart';
@@ -31,10 +30,6 @@ class _RegisterPageState extends State<RegisterPage> {
   bool _isSubmitting = false;
   bool _obscurePasswords = true;
 
-  /// The student must agree to the Terms of Use to create an account.
-  bool _agreedToTerms = false;
-  bool _termsMissing = false;
-
   /// A username the server said is already taken, so the field can show the
   /// message under it until the student types something else.
   String? _takenUsername;
@@ -50,8 +45,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
   Future<void> _register() async {
     final formValid = _formKey.currentState!.validate();
-    if (!_agreedToTerms) setState(() => _termsMissing = true);
-    if (!formValid || !_agreedToTerms) return;
+    if (!formValid) return;
 
     setState(() => _isSubmitting = true);
 
@@ -201,14 +195,7 @@ class _RegisterPageState extends State<RegisterPage> {
                         },
                         onFieldSubmitted: (_) => _register(),
                       ),
-                      const SizedBox(height: 10),
-                      TermsCheckbox(
-                        value: _agreedToTerms,
-                        showError: _termsMissing,
-                        onChanged: (agreed) =>
-                            setState(() => _agreedToTerms = agreed),
-                      ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 24),
                       GradientButton(
                         label: 'Create account',
                         icon: Icons.rocket_launch_rounded,

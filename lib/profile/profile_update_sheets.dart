@@ -12,6 +12,9 @@ import '../widgets/ui/ui.dart';
 const String kNameEmptyMessage = 'Name cannot be empty.';
 const String kPasswordTooShortMessage =
     'Password must be at least 6 characters.';
+const String kPasswordSameAsCurrentMessage =
+    'Your new password cannot be the same as your current password. '
+    'Please choose a different one.';
 const String kProfileUpdatedMessage = 'Profile updated successfully!';
 const String kUpdateConnectionErrorMessage =
     'Connection error. Please try again.';
@@ -533,10 +536,15 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
                   labelText: 'New password',
                   prefixIcon: Icon(Icons.lock_reset_outlined),
                   fillColor: AppColors.surfaceAlt,
+                  // The "same as current" message is a full sentence.
+                  errorMaxLines: 4,
                 ),
                 validator: (value) {
                   if ((value ?? '').length < kMinimumPasswordLength) {
                     return kPasswordTooShortMessage;
+                  }
+                  if (value == _currentPasswordController.text) {
+                    return kPasswordSameAsCurrentMessage;
                   }
                   return null;
                 },
@@ -551,6 +559,7 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
                   labelText: 'Confirm new password',
                   prefixIcon: Icon(Icons.lock_reset_outlined),
                   fillColor: AppColors.surfaceAlt,
+                  errorMaxLines: 3,
                 ),
                 validator: (value) {
                   if ((value ?? '').length < kMinimumPasswordLength) {
