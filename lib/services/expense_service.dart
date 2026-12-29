@@ -86,6 +86,7 @@ class ExpenseService {
     required List<ReceiptExpenseDraft> drafts,
     String? receiptId,
     String? referenceNumber,
+    List<String> otherReferences = const <String>[],
   }) async {
     if (drafts.isEmpty) return const <String>[];
 
@@ -110,6 +111,7 @@ class ExpenseService {
           hasTime: draft.dateTime == null ? true : draft.hasTime,
           receiptId: receiptId,
           referenceNumber: referenceNumber,
+          otherReferences: otherReferences,
           adjustment: draft.adjustment,
         ),
         'createdAt': FieldValue.serverTimestamp(),
@@ -161,6 +163,16 @@ class ExpenseService {
       'price': amount,
       'quantity': 1,
       'adjustment': 0,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Moves an expense to the day it was really paid. Only the day changes: a
+  /// payment recorded for a fixed expense has no time of day.
+  Future<void> moveToDay(Expense expense, DateTime day) {
+    return _expenses.doc(expense.id).update(<String, dynamic>{
+      'dateTime': Timestamp.fromDate(DateTime(day.year, day.month, day.day)),
+      'hasTime': false,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -252,6 +264,7 @@ class ExpenseService {
     required bool hasTime,
     required String? receiptId,
     String? referenceNumber,
+    List<String> otherReferences = const <String>[],
     double adjustment = 0,
   }) {
     // Without a time only the day is meaningful, so it is stored at local
@@ -283,6 +296,9 @@ class ExpenseService {
           referenceNumber == null || referenceNumber.trim().isEmpty
           ? null
           : referenceNumber.trim(),
+      // Only written when there are some, so editing an expense never wipes the
+      // numbers it was saved with.
+      if (otherReferences.isNotEmpty) 'otherReferences': otherReferences,
       'updatedAt': FieldValue.serverTimestamp(),
     };
   }

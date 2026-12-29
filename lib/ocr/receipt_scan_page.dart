@@ -23,8 +23,12 @@ import '../widgets/category_badge.dart';
 import '../widgets/duplicate_dialogs.dart';
 import '../widgets/purchase_date_time_field.dart';
 import '../widgets/quantity_stepper.dart';
+import 'document_parser.dart';
 import 'mlkit_ocr_service.dart';
+import 'category_keywords.dart' show matchCategoryId;
 import 'ocr_service.dart';
+import 'receipt_parser.dart' show mergeReceiptScans;
+import 'reference_number.dart' show mergeReferences;
 import '../widgets/ui/ui.dart';
 
 /// UCD007 Scan Receipt.
@@ -32,15 +36,26 @@ import '../widgets/ui/ui.dart';
 /// Take Photo or Upload from Gallery, read the receipt with on-device OCR,
 /// review and correct every extracted line, then save the lines as expenses
 /// with the source "receipt" and store the photo in Firestore.
+///
+/// The same entry also takes a payment screenshot, a bill, an instalment plan
+/// or a subscription invoice. Those have no list of items to review, so the
+/// page closes with the [ScannedDocument] that was read and the form that
+/// opened it fills itself. A receipt with items stays on this page.
 class ReceiptScanPage extends StatefulWidget {
   const ReceiptScanPage({
     required this.studentId,
     this.ocrService,
     this.imagePicker,
+    this.returnsDocuments = false,
     super.key,
   });
 
   final String studentId;
+
+  /// True when the Fixed form opened this page. A payment confirmation or a
+  /// slip with one price then goes back to that form (which offers the
+  /// Additional form), instead of being reviewed here as one item.
+  final bool returnsDocuments;
 
   /// Injected only by tests and previews; the app reads receipts with ML Kit
   /// on the device.
@@ -101,7 +116,13 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   bool _edited = false;
   List<ReceiptAdjustment> _adjustments = const <ReceiptAdjustment>[];
   double? _totalPaid;
+
   final _referenceController = TextEditingController();
+
+  /// The number read from the receipt, and the others read beside it. The
+  /// others are saved with the expense while the number is left as it was read.
+  String? _detectedReference;
+  List<String> _otherReferences = const <String>[];
 
   /// Whether the number in the field was read from the receipt.
   bool _referenceDetected = false;
@@ -112,6 +133,19 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
   String? get _referenceNumber {
     final text = _referenceController.text.trim();
     return text.isEmpty ? null : text;
+  }
+
+  /// The other numbers read from the receipt, while the number in the field is
+  /// still the one that was read. A number the student typed instead stands
+  /// alone.
+  List<String> get _extraReferences {
+    final typed = _referenceNumber;
+    final read = _detectedReference;
+    if (typed == null || read == null) return const <String>[];
+    return DuplicateGuard.normalizeReference(typed) ==
+            DuplicateGuard.normalizeReference(read)
+        ? _otherReferences
+        : const <String>[];
   }
 
   @override
@@ -190,22 +224,37 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
 
   // ---------------------------------------------------------------- scanning
 
+  /// Most pictures one scan reads. More is a different document.
+  static const int _maxImages = 6;
+
   Future<void> _scan(ImageSource source) async {
     if (_stage == _ScanStage.processing) return;
 
-    final String imagePath;
+    final List<String> imagePaths;
     try {
-      final picked = await _imagePicker.pickImage(
-        source: source,
-        // Keeps a large emulator screenshot inside memory while leaving more
-        // than enough resolution for the text recogniser.
-        // Small receipt print needs the pixels. The stored copy is
-        // compressed separately.
-        maxWidth: 2400,
-        imageQuality: 95,
-      );
-      if (picked == null) return; // The student cancelled the picker.
-      imagePath = picked.path;
+      // A long receipt or an order with its payment proof rarely fits one
+      // screenshot, so the gallery takes several. The camera takes one.
+      if (source == ImageSource.gallery) {
+        final picked = await _imagePicker.pickMultiImage(
+          maxWidth: 2400,
+          imageQuality: 95,
+          limit: _maxImages,
+        );
+        if (picked.isEmpty) return; // The student cancelled the picker.
+        imagePaths = [for (final file in picked.take(_maxImages)) file.path];
+      } else {
+        final picked = await _imagePicker.pickImage(
+          source: source,
+          // Keeps a large emulator screenshot inside memory while leaving more
+          // than enough resolution for the text recogniser.
+          // Small receipt print needs the pixels. The stored copy is
+          // compressed separately.
+          maxWidth: 2400,
+          imageQuality: 95,
+        );
+        if (picked == null) return; // The student cancelled the picker.
+        imagePaths = [picked.path];
+      }
     } on PlatformException catch (error) {
       if (!mounted) return;
       _showMessage(
@@ -217,44 +266,216 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
 
     setState(() {
       _stage = _ScanStage.processing;
-      _imagePath = imagePath;
+      _imagePath = imagePaths.first;
     });
 
+    // What kind of paper is it? A plan, a bill or a subscription is a fixed
+    // payment, so it goes back to the form that opened this page. Everything
+    // else is reviewed here, the same way: a receipt with items, a payment
+    // confirmation or a slip with only one price. All the pictures are read as
+    // ONE document: an order page plus its payment proof, or a long receipt
+    // cut in two.
+    ScannedDocument? document;
+    final pictures = <List<String>>[];
     try {
-      final result = await _ocrService.parseReceipt(imagePath);
+      double? mainPrice;
+      for (final path in imagePaths) {
+        try {
+          pictures.add(await _ocrService.extractText(path));
+        } on OcrPermissionDeniedException {
+          rethrow;
+        } on OcrUnreadableException {
+          continue; // One blank picture does not spoil the others.
+        }
+        if (_ocrService is PrintedPriceReader) {
+          mainPrice ??= (_ocrService as PrintedPriceReader).prominentPriceFor(
+            path,
+          );
+        }
+      }
+      if (pictures.isNotEmpty) {
+        document = parseDocumentPictures(pictures, mainPrice: mainPrice);
+      }
+    } catch (_) {
+      // Unreadable here means unreadable as a receipt too, handled below.
+    }
+    if (!mounted) return;
+    if (document != null &&
+        (document.isFixed || (document.isProof && widget.returnsDocuments))) {
+      Navigator.of(context).pop(document.withImage(imagePaths.first));
+      return;
+    }
+
+    try {
+      final ReceiptScanResult result;
+      if (document != null && document.isProof) {
+        // A payment confirmation lists no items: it is one item.
+        result = _resultFromDocument(document);
+      } else {
+        result = _refineReceipt(
+          await _readReceipts(imagePaths),
+          document,
+          pictures,
+        );
+      }
       if (!mounted) return;
-      _replaceRows(result.items);
-      final detected = result.purchaseDate;
-      final now = DateTime.now();
-      setState(() {
-        // A receipt without a readable date falls back to the current date
-        // (SRS UCD007 alternative 2.2). No time is invented in either case:
-        // the time stays empty unless the receipt printed one or the student
-        // sets it.
-        _dateDetected = detected != null;
-        final day = detected ?? now;
-        _purchaseDay = DateTime(day.year, day.month, day.day);
-        _purchaseTime = detected != null && result.purchaseDateHasTime
-            ? TimeOfDay.fromDateTime(detected)
-            : null;
-        _edited = false;
-        _adjustments = result.adjustments;
-        _totalPaid = result.totalPaid;
-        _referenceController.text = result.referenceNumber ?? '';
-        _referenceDetected = result.referenceNumber != null;
-        _stage = _ScanStage.review;
-      });
+      _showReview(result);
     } on OcrPermissionDeniedException {
       if (!mounted) return;
       setState(() => _stage = _ScanStage.chooseSource);
       _showMessage(_permissionMessage, isError: true);
     } on OcrUnreadableException {
       if (!mounted) return;
+      // No items, but a price was read: it is one payment, not a receipt.
+      if (document != null && document.amount != null) {
+        if (widget.returnsDocuments) {
+          Navigator.of(context).pop(document.withImage(imagePaths.first));
+          return;
+        }
+        _showReview(_resultFromDocument(document));
+        return;
+      }
       setState(() => _stage = _ScanStage.unreadable);
     } catch (_) {
       if (!mounted) return;
       setState(() => _stage = _ScanStage.unreadable);
     }
+  }
+
+  /// Fills the review screen from what was read.
+  void _showReview(ReceiptScanResult result) {
+    _replaceRows(result.items);
+    final detected = result.purchaseDate;
+    final now = DateTime.now();
+    setState(() {
+      // A receipt without a readable date falls back to the current date
+      // (SRS UCD007 alternative 2.2). No time is invented in either case:
+      // the time stays empty unless the receipt printed one or the student
+      // sets it.
+      _dateDetected = detected != null;
+      final day = detected ?? now;
+      _purchaseDay = DateTime(day.year, day.month, day.day);
+      _purchaseTime = detected != null && result.purchaseDateHasTime
+          ? TimeOfDay.fromDateTime(detected)
+          : null;
+      _edited = false;
+      _adjustments = result.adjustments;
+      _totalPaid = result.totalPaid;
+      _referenceController.text = result.referenceNumber ?? '';
+      _referenceDetected = result.referenceNumber != null;
+      _detectedReference = result.referenceNumber;
+      _otherReferences = result.otherReferences;
+      _stage = _ScanStage.review;
+    });
+  }
+
+  /// A document with no list of items (a payment confirmation, a slip with one
+  /// price) as the one item it is. The total paid is that price.
+  ReceiptScanResult _resultFromDocument(
+    ScannedDocument document, {
+    String? name,
+  }) {
+    // A bank or wallet confirmation says who was paid, not what was bought, so
+    // the item stays empty for the student and the payee goes in the note.
+    final payee = document.payee;
+    // The payee is also the document's name when nothing else was found.
+    final itemName = name ?? (document.nameIsPayee ? '' : document.name ?? '');
+    final references = document.references;
+    return ReceiptScanResult(
+      items: [
+        ScannedItem(
+          note: name == null && document.nameIsPayee
+              ? 'Transfer to $payee'
+              : '',
+          itemName: itemName,
+          price: document.amount,
+          suggestedCategoryId: itemName.isEmpty
+              ? null
+              : matchCategoryId(itemName),
+        ),
+      ],
+      purchaseDate: document.date,
+      purchaseDateHasTime: document.hasTime,
+      totalPaid: document.amount,
+      referenceNumber: references.isEmpty ? null : references.first,
+      otherReferences: references.skip(1).toList(growable: false),
+    );
+  }
+
+  /// Joins what the document parser knows with what the receipt parser read:
+  /// the numbers of both, the date when the receipt had none, and, for a paper
+  /// with one price and one badly read line (a water bill, a clinic slip), the
+  /// name the paper gives itself.
+  ReceiptScanResult _refineReceipt(
+    ReceiptScanResult result,
+    ScannedDocument? document,
+    List<List<String>> pictures,
+  ) {
+    if (document == null) return result;
+
+    String? plain;
+    for (final picture in pictures) {
+      plain ??= plainPaymentName(picture);
+    }
+    final price = document.amount;
+    if (plain != null &&
+        price != null &&
+        result.items.length == 1 &&
+        ((result.items.single.price ?? 0) * result.items.single.quantity -
+                    price)
+                .abs() <
+            0.005) {
+      final one = _resultFromDocument(document, name: plain);
+      final references = mergeReferences(
+        [?one.referenceNumber, ...one.otherReferences],
+        [?result.referenceNumber, ...result.otherReferences],
+      );
+      return ReceiptScanResult(
+        items: one.items,
+        purchaseDate: result.purchaseDate ?? one.purchaseDate,
+        purchaseDateHasTime: result.purchaseDate != null
+            ? result.purchaseDateHasTime
+            : one.purchaseDateHasTime,
+        totalPaid: price,
+        referenceNumber: references.isEmpty ? null : references.first,
+        otherReferences: references.skip(1).toList(growable: false),
+      );
+    }
+
+    final all = mergeReferences([
+      ?result.referenceNumber,
+      ...result.otherReferences,
+    ], document.references);
+    return ReceiptScanResult(
+      items: result.items,
+      purchaseDate: result.purchaseDate ?? document.date,
+      purchaseDateHasTime: result.purchaseDate != null
+          ? result.purchaseDateHasTime
+          : document.hasTime,
+      adjustments: result.adjustments,
+      totalPaid: result.totalPaid,
+      referenceNumber: all.isEmpty ? null : all.first,
+      otherReferences: all.skip(1).toList(growable: false),
+    );
+  }
+
+  /// Reads each picture as a receipt and joins what they found. A picture with
+  /// nothing readable is skipped; when none is readable the exception is the
+  /// same as for one picture.
+  Future<ReceiptScanResult> _readReceipts(List<String> imagePaths) async {
+    if (imagePaths.length == 1) {
+      return _ocrService.parseReceipt(imagePaths.first);
+    }
+    final results = <ReceiptScanResult>[];
+    for (final path in imagePaths) {
+      try {
+        results.add(await _ocrService.parseReceipt(path));
+      } on OcrUnreadableException {
+        continue;
+      }
+    }
+    if (results.isEmpty) throw const OcrUnreadableException();
+    return mergeReceiptScans(results);
   }
 
   bool _isPermissionError(PlatformException error) {
@@ -286,6 +507,8 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
       _totalPaid = null;
       _referenceController.clear();
       _referenceDetected = false;
+      _detectedReference = null;
+      _otherReferences = const <String>[];
     });
   }
 
@@ -381,6 +604,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         drafts: drafts,
         receiptId: receiptId,
         referenceNumber: _referenceNumber,
+        otherReferences: _extraReferences,
       );
 
       // UCD019: several receipt lines at once can cross a budget threshold.
@@ -438,10 +662,12 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
     // The number printed on the document is compared first. Only when the
     // document has none (or it was unreadable, or matches nothing) are the
     // items compared: the same names and prices on the same day.
-    final sameNumber = DuplicateGuard.sameNumber(
-      reference: reference,
-      expenses: expenses,
-    );
+    final sameNumber = reference == null
+        ? const <Expense>[]
+        : DuplicateGuard.sameScannedDocument(
+            references: [reference, ..._extraReferences],
+            expenses: expenses,
+          );
     final bool? skip;
     if (sameNumber.isNotEmpty) {
       skip = await showSameReceiptDialog(
@@ -491,6 +717,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
           match: match,
           amount: total,
           expenseService: _expenseService,
+          day: _purchaseDay,
           referenceNumber: reference,
         );
         if (!mounted) return false;
@@ -498,7 +725,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
           case FixedMatchOutcome.back:
             return false;
           case FixedMatchOutcome.handled:
-            _showMessage('Not added. It is already recorded.');
+            _showMessage('Not added again. It is recorded as a fixed payment.');
             Navigator.of(context).pop(true);
             return false;
           case FixedMatchOutcome.addAnyway:
@@ -550,7 +777,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
     final review = _stage == _ScanStage.review;
     final check = review ? _reconcile() : null;
 
-    return PopScope<bool>(
+    return PopScope<Object?>(
       canPop: !guardReview,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _cancelReview();
@@ -625,7 +852,7 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                     icon: Icons.photo_library_rounded,
                     colors: AppColors.violet,
                     title: 'Upload from Gallery',
-                    subtitle: 'Pick a receipt photo saved on this phone.',
+                    subtitle: 'Pick one or more photos or screenshots saved on this phone.',
                     onTap: () => _scan(ImageSource.gallery),
                   ),
                 ),
@@ -865,10 +1092,31 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                 colors: AppColors.amber,
                 compact: true,
                 title: 'No items were read from this receipt.',
-                message: 'Scan it again or enter the expense manually.',
+                message: 'Add the items yourself below, or scan it again.',
               ),
             ),
-          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _isSaving ? null : _addItem,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Add Item'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+            child: Text(
+              'An item was not read from the receipt? Add it here.',
+              style: TextStyle(
+                color: AppColors.muted,
+                fontSize: 12.5,
+                height: 1.4,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
           const GroupLabel('Receipt check'),
           const SizedBox(height: 10),
           _buildReconciliation(check),
@@ -894,6 +1142,25 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
         ],
       ),
     );
+  }
+
+  /// A new empty line for an item the scanner did not read.
+  void _addItem() {
+    setState(() {
+      _rows.add(_ReceiptRow(itemName: '', price: null, categoryId: null));
+      _edited = true;
+    });
+  }
+
+  /// Removes a line that was read wrongly (a heading, an address, a total).
+  void _removeItem(int index) {
+    setState(() {
+      final removed = _rows.removeAt(index);
+      _edited = true;
+      // The card is still on screen for this frame, so its fields are released
+      // afterwards.
+      WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
+    });
   }
 
   /// Compares the reviewed items, adjusted by discounts, vouchers and shipping,
@@ -1100,6 +1367,14 @@ class _ReceiptScanPageState extends State<ReceiptScanPage> {
                     ),
                   ),
                 ),
+                if (_rows.length > 1)
+                  IconButton(
+                    tooltip: 'Remove this item',
+                    onPressed: _isSaving ? null : () => _removeItem(index),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                    color: AppColors.dangerText,
+                    visualDensity: VisualDensity.compact,
+                  ),
               ],
             ),
           ),
@@ -1299,8 +1574,10 @@ class _ReceiptRow {
       // Null when no keyword matched, so the dropdown stays unselected and the
       // student chooses the category (SRS UCD007 alternative 2.3).
       categoryId: item.suggestedCategoryId,
-    );
+    ).._putNote(item.note);
   }
+
+  void _putNote(String text) => noteController.text = text;
 
   static int _nextId = 0;
 

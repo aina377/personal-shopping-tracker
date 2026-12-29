@@ -48,9 +48,14 @@ class ScannedItem {
     this.suggestedCategoryId,
     this.alternatives = const <ScannedItem>[],
     this.quantity = 1,
+    this.note = '',
   });
 
   final String itemName;
+
+  /// Something worth keeping with the item that is not its name, such as who a
+  /// transfer was sent to. The review screen puts it in the note field.
+  final String note;
 
   /// Units bought. Read from a receipt that prints unit price and quantity
   /// columns; 1 otherwise, in which case [price] is the line amount.
@@ -78,6 +83,7 @@ class ScannedItem {
       suggestedCategoryId: suggestedCategoryId ?? this.suggestedCategoryId,
       alternatives: alternatives,
       quantity: quantity,
+      note: note,
     );
   }
 }
@@ -141,6 +147,7 @@ class ReceiptScanResult {
     this.adjustments = const <ReceiptAdjustment>[],
     this.totalPaid,
     this.referenceNumber,
+    this.otherReferences = const <String>[],
   });
 
   final List<ScannedItem> items;
@@ -148,6 +155,12 @@ class ReceiptScanResult {
   /// The receipt, invoice or order number printed on the document, or null
   /// when none was found. Two photos of one document share it.
   final String? referenceNumber;
+
+  /// The other numbers read from the document (an order number beside the
+  /// invoice number, the reference of the payment). They are kept with the
+  /// expense so that a second photo that reads another line well still finds
+  /// the first one.
+  final List<String> otherReferences;
 
   /// Discount, voucher and shipping lines. Amounts are signed: reductions are
   /// negative. They are shown for reconciliation and never saved as expenses.

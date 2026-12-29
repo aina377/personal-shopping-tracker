@@ -46,6 +46,7 @@ class Expense {
     this.fixedExpenseId,
     this.fixedFrequency,
     this.referenceNumber,
+    this.otherReferences = const <String>[],
   });
 
   final String id;
@@ -83,6 +84,11 @@ class Expense {
   /// The receipt, invoice or order number of the document this expense comes
   /// from, typed or read from the photo. Null when there is none.
   final String? referenceNumber;
+
+  /// The other numbers read from the same document (its order number beside
+  /// the invoice number, the reference of the payment). A second photo of the
+  /// document may read another of them well, so every one is compared.
+  final List<String> otherReferences;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -148,6 +154,7 @@ class Expense {
       receiptId: data['receiptId']?.toString(),
       adjustment: _asDouble(data['adjustment']),
       referenceNumber: _asReference(data['referenceNumber']),
+      otherReferences: _asReferences(data['otherReferences']),
       fixedExpenseId: data['fixedExpenseId']?.toString(),
       fixedFrequency: data['fixedFrequency'] == null
           ? null
@@ -155,6 +162,15 @@ class Expense {
       createdAt: _asDate(data['createdAt'] ?? data['dateTime'] ?? data['date']),
       updatedAt: _asDate(data['updatedAt'] ?? data['dateTime'] ?? data['date']),
     );
+  }
+
+  static List<String> _asReferences(Object? value) {
+    if (value is! Iterable) return const <String>[];
+    return [
+      for (final item in value)
+        if (item != null && item.toString().trim().isNotEmpty)
+          item.toString().trim(),
+    ];
   }
 
   static String? _asReference(Object? value) {

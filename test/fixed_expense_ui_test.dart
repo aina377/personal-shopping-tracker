@@ -214,6 +214,11 @@ void main() {
         ),
       );
 
+      // The scan card makes the header taller, so the screen is made taller
+      // to keep the frequency tabs in view.
+      tester.view.physicalSize = const Size(1080, 3400);
+      await tester.pump();
+
       await tester.enterText(find.byType(TextFormField).at(0), 'Rent');
       await tester.enterText(find.byType(TextFormField).at(1), '133.33');
       await _settle(tester);

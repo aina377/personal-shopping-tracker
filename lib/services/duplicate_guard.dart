@@ -102,6 +102,50 @@ class DuplicateGuard {
       ..sort(Expense.compareNewestFirst);
   }
 
+  /// Expenses saved from the same purchase as a scanned document, even when
+  /// the earlier one came from another screen of it. One purchase shows an
+  /// order number on its order screen and another on its payment screen, so
+  /// every number read from the document ([references]) is compared with the
+  /// number saved on each expense. Two numbers are the same when they are equal
+  /// or when one of them (at least 8 characters) starts the other, as an Apple
+  /// order "MXL0HFTXGH" starts the merchant reference "MXL0HFTXGHa1".
+  ///
+  /// This is only used for an expense that came from a scanned document: a
+  /// document is one expense, so a number seen twice is the same document.
+  static List<Expense> sameScannedDocument({
+    required Iterable<String> references,
+    required Iterable<Expense> expenses,
+    String? ignoreId,
+  }) {
+    final wanted = [
+      for (final reference in references)
+        // A code read with the letter O for every 0 has no digit as printed,
+        // but it has one once the scanner's confusions are undone.
+        if (isUsableReference(_comparisonKey(reference)))
+          _comparisonKey(reference),
+    ];
+    if (wanted.isEmpty) return const <Expense>[];
+
+    bool sameKey(String first, String second) {
+      if (first == second) return true;
+      final shorter = first.length <= second.length ? first : second;
+      final longer = identical(shorter, first) ? second : first;
+      return shorter.length >= 8 && longer.startsWith(shorter);
+    }
+
+    return expenses.where((expense) {
+      if (expense.id == ignoreId) return false;
+      // The main number and the others read from the same document.
+      return [expense.referenceNumber, ...expense.otherReferences].any((
+        number,
+      ) {
+        if (!isUsableReference(number)) return false;
+        final saved = _comparisonKey(number);
+        return wanted.any((key) => sameKey(key, saved));
+      });
+    }).toList()..sort(Expense.compareNewestFirst);
+  }
+
   /// What typing an expense by hand with a reference number can repeat: an
   /// expense with the same number and the same item name. The price does not
   /// matter (the first one may have been wrong), but a different item under
@@ -304,8 +348,12 @@ class DuplicateGuard {
     required DateTime day,
     required Iterable<FixedExpense> fixedExpenses,
     required Iterable<Expense> expenses,
+    DateTime? today,
   }) {
     FixedMatch? different;
+    final now = today ?? DateTime.now();
+    final todayDay = DateTime(now.year, now.month, now.day);
+    final paidDay = DateTime(day.year, day.month, day.day);
 
     for (final fixed in fixedExpenses) {
       final period = BudgetRange.forPeriod(
@@ -315,8 +363,20 @@ class DuplicateGuard {
         day,
       );
       final dues = fixed.dueDatesBetween(period.start, period.end);
-      if (dues.isEmpty) continue;
-      final due = dues.first;
+      DateTime? found = dues.isEmpty ? null : dues.first;
+      if (found == null) {
+        // Paid before the due date, even in the month before ("31 Jan" for a
+        // bill due on 1 Feb): the next due date, when this day falls after the
+        // due date before it.
+        final next = fixed.nextDueOnOrAfter(paidDay);
+        if (next != null &&
+            !paidDay.isAfter(todayDay) &&
+            paidDay.isAfter(fixed.dueBefore(next))) {
+          found = next;
+        }
+      }
+      if (found == null) continue;
+      final due = found;
 
       final sameCategory = _sameCategory(
         categoryId,
@@ -326,7 +386,7 @@ class DuplicateGuard {
       );
       final sameName = _namesFit(name, fixed.name);
       final sameAmount = (fixed.amount - total).abs() < 0.005;
-      final payment = _paymentOn(fixed, due, expenses);
+      final payment = _paymentFor(fixed, due, expenses);
 
       if (sameAmount && (sameCategory || sameName)) {
         return FixedMatch(
@@ -401,17 +461,54 @@ class DuplicateGuard {
     return candidates.isEmpty ? null : candidates.first;
   }
 
-  static Expense? _paymentOn(
+  /// The payment recorded for [due]: on the due date itself, or earlier when
+  /// the student paid ahead.
+  static Expense? _paymentFor(
     FixedExpense fixed,
     DateTime due,
     Iterable<Expense> expenses,
   ) {
+    final after = fixed.dueBefore(due);
     for (final expense in expenses) {
-      if (expense.fixedExpenseId == fixed.id && expense.purchaseDay == due) {
-        return expense;
-      }
+      if (expense.fixedExpenseId != fixed.id) continue;
+      final day = expense.purchaseDay;
+      if (day.isAfter(after) && !day.isAfter(due)) return expense;
     }
     return null;
+  }
+
+  /// An expense the student added before [due] that is probably the payment
+  /// of [fixed] due on [due]: it was made after the due date before it and
+  /// up to [due], is not tied to a fixed expense, and either costs the same
+  /// with a fitting name or category, or fits both name and category with
+  /// another amount (a bill that changes every month).
+  static Expense? earlyPaymentFor({
+    required FixedExpense fixed,
+    required DateTime due,
+    required Iterable<Expense> expenses,
+    required DateTime today,
+  }) {
+    final after = fixed.dueBefore(due);
+    final todayDay = DateTime(today.year, today.month, today.day);
+    final matches = expenses.where((expense) {
+      if (expense.fixedExpenseId != null) return false;
+      if (expense.source == ExpenseSource.fixed) return false;
+      final day = expense.purchaseDay;
+      if (!day.isAfter(after) || day.isAfter(due) || day.isAfter(todayDay)) {
+        return false;
+      }
+      final sameAmount = (expense.totalAmount - fixed.amount).abs() < 0.005;
+      final sameName = _namesFit(expense.itemName, fixed.name);
+      final sameCategory = _sameCategory(
+        fixed.categoryId,
+        fixed.categoryName,
+        expense.categoryId,
+        expense.categoryName,
+      );
+      return (sameAmount && (sameName || sameCategory)) ||
+          (sameName && sameCategory);
+    }).toList()..sort(Expense.compareNewestFirst);
+    return matches.isEmpty ? null : matches.first;
   }
 
   static bool _sameCategory(

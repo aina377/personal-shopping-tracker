@@ -41,6 +41,15 @@ Expense _expense(String id, String name, double price, int daysAgo) {
 /// Returns a photo path without opening the camera or the gallery.
 class _FakePicker extends ImagePicker {
   @override
+  Future<List<XFile>> pickMultiImage({
+    double? maxWidth,
+    double? maxHeight,
+    int? imageQuality,
+    int? limit,
+    bool requestFullMetadata = true,
+  }) async => [XFile('receipt.jpg')];
+
+  @override
   Future<XFile?> pickImage({
     required ImageSource source,
     double? maxWidth,
@@ -283,6 +292,11 @@ void main() {
     );
 
     expect(find.text('Your item'), findsOneWidget);
+
+    // Two scan cards make the header tall, so the screen is made taller to
+    // keep the quantity buttons in view.
+    tester.view.physicalSize = const Size(1080, 3400);
+    await tester.pump();
 
     await tester.enterText(find.byType(TextFormField).first, 'Nasi lemak');
     await tester.enterText(find.byType(TextFormField).at(1), '8.50');

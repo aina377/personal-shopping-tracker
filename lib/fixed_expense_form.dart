@@ -1,11 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'models/app_category.dart';
 import 'models/category_catalogue.dart';
 import 'models/expense.dart';
 import 'models/fixed_expense.dart';
+import 'ocr/document_parser.dart';
+import 'ocr/ocr_service.dart';
+import 'ocr/receipt_scan_page.dart';
 import 'services/budget_alert_service.dart';
 import 'services/budget_summary.dart' show formatRinggit;
 import 'models/category_memory.dart';
@@ -17,7 +21,9 @@ import 'services/fixed_expense_service.dart';
 import 'utils/expense_format.dart' show formatExpenseDate;
 import 'widgets/budget_minimum_ui.dart';
 import 'widgets/category_badge.dart';
+import 'widgets/document_scan_ui.dart';
 import 'widgets/duplicate_dialogs.dart';
+import 'widgets/pay_ahead_sheet.dart';
 import 'widgets/ui/ui.dart';
 
 /// The two kinds of record the Add Expense screen can create.
@@ -39,6 +45,10 @@ class FixedExpenseForm extends StatefulWidget {
     required this.studentId,
     this.existing,
     this.onKindChanged,
+    this.initialDocument,
+    this.onDocumentSwitch,
+    this.imagePicker,
+    this.documentOcr,
     this.clock = DateTime.now,
     this.categoryLoader,
     super.key,
@@ -52,6 +62,21 @@ class FixedExpenseForm extends StatefulWidget {
   /// Shows the Additional / Fixed switch above the form when given. Only the
   /// form for a new expense has it; an existing record keeps its kind.
   final ValueChanged<ExpenseKind>? onKindChanged;
+
+  /// A scanned commitment (an instalment, a bill or a subscription) that fills
+  /// the form when it opens, for a document first scanned on the Additional
+  /// form.
+  final ScannedDocument? initialDocument;
+
+  /// Called with a scanned one-off payment when the student chooses to move it
+  /// to the Additional form.
+  final ValueChanged<ScannedDocument>? onDocumentSwitch;
+
+  /// Injected only by tests; the app uses the device camera and gallery.
+  final ImagePicker? imagePicker;
+
+  /// Injected only by tests; the app reads documents with ML Kit.
+  final OcrService? documentOcr;
 
   final DateTime Function() clock;
 
@@ -91,6 +116,13 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
 
   bool get _isNew => widget.existing == null;
 
+  /// What was read from a scanned document, shown above the form.
+  ScannedDocument? _document;
+
+  /// A scanned plan whose first instalment was already paid: record that
+  /// instalment on the day it was paid. On unless the student turns it off.
+  bool _recordPaidPart = true;
+
   /// Once payments are recorded the start date no longer moves, otherwise
   /// the payments already recorded would no longer line up with the schedule.
   bool get _startLocked => widget.existing?.recordedThrough != null;
@@ -104,6 +136,14 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
 
     _nameController.addListener(_onNameChanged);
     _amountController.addListener(_refresh);
+
+    final initial = widget.initialDocument;
+    if (existing == null && initial != null && initial.isFixed) {
+      // After the first frame: filling the fields runs listeners that rebuild.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyDocument(initial);
+      });
+    }
 
     if (existing == null) return;
     _categoryChosenManually = true;
@@ -155,6 +195,10 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
         _categorySuggested = false;
       }
     });
+    // A name filled in from a scanned document before the catalogue arrived.
+    if (widget.existing == null && _nameController.text.isNotEmpty) {
+      _onNameChanged();
+    }
   }
 
   CategoryMemory _memory = CategoryMemory.empty;
@@ -213,12 +257,149 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
     return DateTime(now.year, now.month, now.day);
   }
 
+  /// The same Scan Receipt screen as the Additional form. A bill, an
+  /// instalment or a subscription comes back here and fills the form; a
+  /// payment is offered to the Additional form; a receipt with items is saved
+  /// by the screen itself and this form closes.
+  Future<void> _openReceiptScan() async {
+    final result = await Navigator.of(context).push<Object?>(
+      MaterialPageRoute<Object?>(
+        builder: (context) => ReceiptScanPage(
+          studentId: widget.studentId,
+          imagePicker: widget.imagePicker,
+          ocrService: widget.documentOcr,
+          returnsDocuments: true,
+        ),
+      ),
+    );
+    if (!mounted) return;
+
+    if (result is ScannedDocument) {
+      if (result.isFixed) {
+        _applyDocument(result);
+      } else {
+        // A one-off payment: the form stays as it is and offers the other form.
+        setState(() => _document = result);
+      }
+      return;
+    }
+    if (result != true) return;
+    Navigator.pop(context, <String, dynamic>{'source': 'receipt'});
+  }
+
+  /// Fills the form from a scanned commitment. Anything not found stays as it
+  /// was, and the card above the form says what to check.
+  void _applyDocument(ScannedDocument document) {
+    final name = document.name;
+    if (name != null) _nameController.text = name;
+    final amount = document.amount;
+    if (amount != null) _amountController.text = amount.toStringAsFixed(2);
+
+    setState(() {
+      _document = document;
+      _frequency = FixedFrequency.monthly;
+      final start = document.date;
+      if (start != null) {
+        _startDate = DateTime(start.year, start.month, start.day);
+      }
+      final end = document.endDate;
+      if (end != null) {
+        _endDate = DateTime(end.year, end.month, end.day);
+        _noEnd = false;
+      } else if (document.kind == DocumentKind.bill ||
+          document.kind == DocumentKind.subscription) {
+        // A bill or a subscription goes on until the student stops it.
+        _endDate = null;
+        _noEnd = true;
+      }
+    });
+  }
+
+  /// The instalment the screenshot shows as already paid goes in on the day
+  /// it was paid ("Last Paid On"), in the month the money left. The fixed
+  /// expense starts after it, so it is never recorded twice. A failure here
+  /// does not undo the fixed expense.
+  Future<void> _recordScannedPaidPart({
+    required String id,
+    required Category category,
+    required String name,
+    required double amount,
+    required DateTime start,
+    required DateTime? end,
+  }) async {
+    final part = _document?.paidPart;
+    if (part == null || !_recordPaidPart) return;
+    try {
+      final now = DateTime.now();
+      await _service.recordPaidPart(
+        fixed: FixedExpense(
+          id: id,
+          studentId: widget.studentId,
+          name: name,
+          categoryId: category.categoryId,
+          categoryName: category.categoryName,
+          amount: amount,
+          frequency: _frequency,
+          startDate: start,
+          endDate: end,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        number: part.number,
+        total: part.total,
+        amount: part.amount ?? amount,
+        paidOn: part.paidOn,
+      );
+    } catch (_) {
+      if (mounted) {
+        showAppMessage(
+          context,
+          'The fixed expense is saved, but the payment you already made could '
+          'not be recorded. Add it as an expense yourself.',
+          isError: true,
+        );
+      }
+    }
+  }
+
+  /// "I already paid": records payments made before their due dates on the day
+  /// they were really paid.
+  Future<void> _payAhead() async {
+    final existing = widget.existing;
+    if (existing == null || _isSaving) return;
+    final done = await showPayAheadSheet(
+      context,
+      fixed: existing,
+      today: _today,
+      onPay: (count, paidOn, amount) async {
+        await _service.payAhead(
+          fixed: existing,
+          count: count,
+          paidOn: paidOn,
+          amount: amount,
+        );
+        try {
+          await _budgetAlertService.evaluate(studentId: widget.studentId);
+        } catch (_) {
+          // The payment is recorded; the alerts catch up next time.
+        }
+      },
+    );
+    if (done != true || !mounted) return;
+    showAppMessage(context, 'Payment recorded.');
+    Navigator.pop(context);
+  }
+
   Future<void> _pickStart() async {
     final today = _today;
+    final earliest = DateTime(today.year - 1, today.month, today.day);
     final picked = await showDatePicker(
       context: context,
       initialDate: _startDate ?? today,
-      firstDate: DateTime(today.year - 1, today.month, today.day),
+      // A scanned plan can start before a year ago.
+      firstDate: _startDate != null && _startDate!.isBefore(earliest)
+          ? _startDate!
+          : earliest,
       lastDate: DateTime(today.year + 10, 12, 31),
       helpText: 'First payment date',
     );
@@ -419,7 +600,7 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
           if (mounted) setState(() => _isSaving = false);
           return;
         }
-        await _service.createFixedExpense(
+        final id = await _service.createFixedExpense(
           studentId: widget.studentId,
           category: category,
           name: name,
@@ -427,6 +608,14 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
           frequency: _frequency,
           startDate: start,
           endDate: end,
+        );
+        await _recordScannedPaidPart(
+          id: id,
+          category: category,
+          name: name,
+          amount: amount,
+          start: start,
+          end: end,
         );
       } else {
         // Only a new name or new dates can make it overlap another one.
@@ -523,6 +712,10 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
             payments: _paymentCount,
             openEnded: _noEnd,
           ),
+          if (_isNew) ...[
+            const SizedBox(height: 14),
+            ScanReceiptCard(onTap: _isSaving ? null : _openReceiptScan),
+          ],
         ],
       ),
       bottomBar: FrostedActionBar(
@@ -544,6 +737,25 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (_isNew && _document != null) ...[
+                  DocumentResultCard(
+                    document: _document!,
+                    formIsFixed: true,
+                    onSwitch: () => widget.onDocumentSwitch?.call(_document!),
+                  ),
+                  if (_document!.paidPart != null && _document!.isFixed) ...[
+                    const SizedBox(height: 12),
+                    _PaidPartCard(
+                      part: _document!.paidPart!,
+                      fallbackAmount: _amount,
+                      value: _recordPaidPart,
+                      onChanged: _isSaving
+                          ? null
+                          : (value) => setState(() => _recordPaidPart = value),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                ],
                 const GroupLabel('Commitment details'),
                 const SizedBox(height: 10),
                 SoftCard(
@@ -674,6 +886,44 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
                       : 'Changes apply to the payments from now on. '
                             'Payments already recorded keep their amount.',
                 ),
+                if (!_isNew && !widget.existing!.isFinishedOn(_today)) ...[
+                  const SizedBox(height: 14),
+                  SoftCard(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Paid before the due date?',
+                          style: TextStyle(
+                            color: AppColors.ink,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Record it on the day you really paid, for one '
+                          'payment or several at once. The app will not '
+                          'record those due dates again.',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12.5,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: _isSaving ? null : _payAhead,
+                          icon: const Icon(Icons.event_available_rounded),
+                          label: const Text('I already paid'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(46),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (!_isNew) ...[
                   const SizedBox(height: 14),
                   TextButton.icon(
@@ -750,6 +1000,45 @@ class _FixedExpenseFormState extends State<FixedExpenseForm> {
                 _categorySuggested = false;
               });
             },
+    );
+  }
+}
+
+/// The instalment the scanned plan shows as already paid, with a switch to
+/// record it on the day it was paid.
+class _PaidPartCard extends StatelessWidget {
+  const _PaidPartCard({
+    required this.part,
+    required this.fallbackAmount,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final PaidPart part;
+  final double? fallbackAmount;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = part.amount ?? fallbackAmount;
+    return SoftCard(
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+      child: SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: value,
+        onChanged: onChanged,
+        title: Text(
+          'Also record payment ${part.number}/${part.total}',
+          style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w800),
+        ),
+        subtitle: Text(
+          '${amount == null ? 'It was' : '${formatRinggit(amount)} was'} '
+          'already paid on ${formatExpenseDate(part.paidOn)}. It is recorded '
+          'on that day, and the fixed expense starts after it.',
+          style: TextStyle(color: AppColors.muted, fontSize: 12.5, height: 1.4),
+        ),
+      ),
     );
   }
 }

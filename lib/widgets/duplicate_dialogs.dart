@@ -5,6 +5,7 @@ import '../models/fixed_expense.dart';
 import '../services/budget_summary.dart' show formatRinggit;
 import '../services/duplicate_guard.dart';
 import '../services/expense_service.dart';
+import '../services/fixed_expense_service.dart';
 import '../utils/expense_format.dart' show formatExpenseDate;
 import 'ui/ui.dart';
 
@@ -127,64 +128,124 @@ Future<bool?> showPossibleDuplicateReceiptDialog(
 }
 
 /// The new expense seems to be a bill the app already records. Shows the
-/// right question for it and carries out the answer: nothing is added, or this
-/// month's payment is corrected to the amount of the bill.
+/// right question for it and carries out the answer.
+///
+/// A payment not recorded yet (the bill is not due, or the student paid before
+/// the due date) is recorded on the day the student paid, at the amount they
+/// paid, and the due date is not recorded again. A payment already recorded
+/// has its amount corrected, and its day moved when the student paid earlier.
 Future<FixedMatchOutcome> resolveFixedMatch(
   BuildContext context, {
   required FixedMatch match,
   required double amount,
   required ExpenseService expenseService,
+  required DateTime day,
+  FixedExpenseService? fixedService,
   String? referenceNumber,
 }) async {
   final fixed = match.fixed;
   final unit = fixed.frequency == FixedFrequency.weekly ? 'week' : 'month';
   final end = fixed.endDate;
   final until = end == null ? '' : formatExpenseDate(end);
+  final paidDay = DateTime(day.year, day.month, day.day);
+  final payment = match.payment;
+  final paidEarlier = payment != null && paidDay.isBefore(payment.purchaseDay);
 
-  final answer = await showDialog<bool>(
-    context: context,
-    builder: (context) => match.sameAmount
-        ? AppDialog(
-            icon: Icons.event_repeat_rounded,
-            colors: AppColors.amber,
-            title: 'You already have this bill',
-            message:
-                '"${fixed.name}" (${formatRinggit(fixed.amount)} a $unit) is '
-                'recorded for you ${end == null ? 'every $unit' : 'until $until'}'
-                ', so it is not added again.',
-            confirmLabel: 'OK, do not add',
-            onConfirm: () => Navigator.pop(context, true),
-            cancelLabel: 'This is a different bill',
-            onCancel: () => Navigator.pop(context, false),
-          )
-        : AppDialog(
-            icon: Icons.event_repeat_rounded,
-            colors: AppColors.amber,
-            title: 'This looks like "${fixed.name}"',
-            message:
-                'Your fixed expense says ${formatRinggit(fixed.amount)} a '
-                '$unit, but this bill is ${formatRinggit(amount)}. Change '
-                '${formatExpenseDate(match.due)}\'s record to '
-                '${formatRinggit(amount)}? Later ${unit}s stay at '
-                '${formatRinggit(fixed.amount)} until you edit the fixed '
-                'expense.',
-            confirmLabel: 'Change to ${formatRinggit(amount)}',
-            onConfirm: () => Navigator.pop(context, true),
-            cancelLabel: 'Add as a new expense',
-            onCancel: () => Navigator.pop(context, false),
-          ),
-  );
+  final bool? answer;
+  if (payment == null) {
+    answer = await showDialog<bool>(
+      context: context,
+      builder: (context) => AppDialog(
+        icon: Icons.event_repeat_rounded,
+        colors: AppColors.amber,
+        title: 'This looks like "${fixed.name}"',
+        message: match.sameAmount
+            ? 'Your fixed expense "${fixed.name}" '
+                  '(${formatRinggit(fixed.amount)} a $unit) is due on '
+                  '${formatExpenseDate(match.due)}. Mark that payment as paid '
+                  'on ${formatExpenseDate(paidDay)}? It is then recorded once, '
+                  'on that day.'
+            : 'Your fixed expense "${fixed.name}" says '
+                  '${formatRinggit(fixed.amount)} a $unit, but this is '
+                  '${formatRinggit(amount)}. Mark the payment due on '
+                  '${formatExpenseDate(match.due)} as paid on '
+                  '${formatExpenseDate(paidDay)} for ${formatRinggit(amount)}? '
+                  'Later ${unit}s stay at ${formatRinggit(fixed.amount)}.',
+        confirmLabel: 'Yes, mark it as paid',
+        onConfirm: () => Navigator.pop(context, true),
+        cancelLabel: 'No, add a new expense',
+        onCancel: () => Navigator.pop(context, false),
+      ),
+    );
+  } else {
+    answer = await showDialog<bool>(
+      context: context,
+      builder: (context) => match.sameAmount
+          ? AppDialog(
+              icon: Icons.event_repeat_rounded,
+              colors: AppColors.amber,
+              title: 'You already have this bill',
+              message:
+                  '"${fixed.name}" (${formatRinggit(fixed.amount)} a $unit) is '
+                  'recorded for you ${end == null ? 'every $unit' : 'until $until'}'
+                  ', so it is not added again.'
+                  '${paidEarlier ? ' Its date is changed to ${formatExpenseDate(paidDay)}, the day you paid.' : ''}',
+              confirmLabel: 'OK, do not add',
+              onConfirm: () => Navigator.pop(context, true),
+              cancelLabel: 'This is a different bill',
+              onCancel: () => Navigator.pop(context, false),
+            )
+          : AppDialog(
+              icon: Icons.event_repeat_rounded,
+              colors: AppColors.amber,
+              title: 'This looks like "${fixed.name}"',
+              message:
+                  'Your fixed expense says ${formatRinggit(fixed.amount)} a '
+                  '$unit, but this bill is ${formatRinggit(amount)}. Change '
+                  '${formatExpenseDate(payment.purchaseDay)}\'s record to '
+                  '${formatRinggit(amount)}'
+                  '${paidEarlier ? ' and to the day you paid (${formatExpenseDate(paidDay)})' : ''}'
+                  '? Later ${unit}s stay at '
+                  '${formatRinggit(fixed.amount)} until you edit the fixed '
+                  'expense.',
+              confirmLabel: 'Change to ${formatRinggit(amount)}',
+              onConfirm: () => Navigator.pop(context, true),
+              cancelLabel: 'Add as a new expense',
+              onCancel: () => Navigator.pop(context, false),
+            ),
+    );
+  }
 
   if (answer == null) return FixedMatchOutcome.back;
   if (!answer) return FixedMatchOutcome.addAnyway;
 
-  final payment = match.payment;
-  try {
-    if (!match.sameAmount && payment != null) {
-      await expenseService.updateAmount(payment, amount);
+  if (payment == null) {
+    try {
+      final service = fixedService ?? FixedExpenseService();
+      await service.payAhead(
+        fixed: fixed,
+        count: 1,
+        paidOn: paidDay,
+        amount: match.sameAmount ? null : amount,
+        due: match.due,
+      );
+      return FixedMatchOutcome.handled;
+    } catch (_) {
+      if (context.mounted) {
+        showAppMessage(
+          context,
+          'Unable to record the payment. Nothing was added.',
+          isError: true,
+        );
+      }
+      return FixedMatchOutcome.back;
     }
-    if (payment != null &&
-        payment.referenceNumber == null &&
+  }
+
+  try {
+    if (!match.sameAmount) await expenseService.updateAmount(payment, amount);
+    if (paidEarlier) await expenseService.moveToDay(payment, paidDay);
+    if (payment.referenceNumber == null &&
         DuplicateGuard.isUsableReference(referenceNumber)) {
       // The bill's own number is kept, so the same bill is caught next time.
       await expenseService.attachReference(payment, referenceNumber!);

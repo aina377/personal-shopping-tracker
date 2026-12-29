@@ -17,6 +17,11 @@ library;
 /// such as `shampoos` or `nasilemak`.
 const Map<String, List<String>> categoryKeywords = <String, List<String>>{
   'food-beverages': <String>[
+    'mineral',
+    'waler',
+    'sarsapari',
+    'sarsaparilla',
+    'root beer',
     'nasi goreng',
     'nasi ayam',
     'nasi campur',
@@ -1082,6 +1087,15 @@ const Map<String, List<String>> categoryKeywords = <String, List<String>>{
     'airtime',
   ],
   'groceries': <String>[
+    'eagle brand',
+    'marshmallow',
+    'choco',
+    'chocolat',
+    'eco counter',
+    'counter bag',
+    'carrier bag',
+    'fun cho',
+    'akiko',
     'beras wangi',
     'beras basmati',
     'nasi impit',
@@ -2509,6 +2523,13 @@ const Map<String, List<String>> categoryKeywords = <String, List<String>>{
     'board game',
   ],
   'health': <String>[
+    'lens',
+    'lensa',
+    'spectacle',
+    'spectacles',
+    'kanta',
+    'perkhidmatan perubatan',
+    'kementerian kesihatan',
     'medication',
     'ibuprofen',
     'aspirin',

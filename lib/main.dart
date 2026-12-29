@@ -24,6 +24,7 @@ import 'services/budget_summary.dart';
 import 'services/expense_service.dart';
 import 'services/fixed_expense_service.dart';
 import 'widgets/category_recheck_sheet.dart';
+import 'widgets/fixed_due_prompt.dart';
 import 'services/notification_service.dart';
 import 'services/push_notification_service.dart';
 import 'widgets/ui/ui.dart';
@@ -150,7 +151,31 @@ class _DashboardPageState extends State<DashboardPage> {
   /// the next opening tries again.
   Future<void> _recordFixedExpenses() async {
     try {
-      final recorded = await FixedExpenseService().recordDue(widget.user.uid);
+      final service = FixedExpenseService();
+      var recorded = 0;
+      // A payment that looks like an expense the student already added is not
+      // recorded until they say whether it is the same one. Each answer lets
+      // the payments after it be recorded, so this goes round again.
+      for (var round = 0; round < 30; round++) {
+        final result = await service.recordDueAsking(widget.user.uid);
+        recorded += result.recorded;
+        if (result.questions.isEmpty) break;
+
+        // Gives the dashboard a moment to appear first.
+        await Future<void>.delayed(const Duration(seconds: 3));
+        var closed = false;
+        for (final question in result.questions) {
+          if (!mounted) return;
+          final answer = await showFixedDueQuestion(context, question);
+          if (answer == null) {
+            closed = true; // Asked again the next time the app opens.
+            continue;
+          }
+          await service.answerDueQuestion(question, alreadyPaid: answer);
+          recorded++;
+        }
+        if (closed) break;
+      }
       if (recorded > 0) {
         await BudgetAlertService().evaluate(studentId: widget.user.uid);
       }

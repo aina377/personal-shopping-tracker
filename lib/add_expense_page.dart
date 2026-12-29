@@ -10,6 +10,8 @@ import 'models/category_catalogue.dart';
 import 'fixed_expense_form.dart';
 import 'models/expense.dart';
 import 'models/fixed_expense.dart';
+import 'ocr/document_parser.dart';
+import 'ocr/ocr_service.dart';
 import 'ocr/receipt_scan_page.dart';
 import 'services/budget_alert_service.dart';
 import 'models/category_memory.dart';
@@ -22,6 +24,7 @@ import 'services/receipt_image.dart';
 import 'services/receipt_service.dart';
 import 'utils/expense_format.dart' show formatClock12;
 import 'widgets/category_badge.dart';
+import 'widgets/document_scan_ui.dart';
 import 'widgets/duplicate_dialogs.dart';
 import 'widgets/purchase_date_time_field.dart';
 import 'widgets/quantity_stepper.dart';
@@ -36,6 +39,7 @@ class AddExpensePage extends StatefulWidget {
     this.clock = DateTime.now,
     this.categoryLoader,
     this.imagePicker,
+    this.documentOcr,
     super.key,
   });
 
@@ -48,6 +52,9 @@ class AddExpensePage extends StatefulWidget {
 
   /// Injected only by tests; the app uses the device camera and gallery.
   final ImagePicker? imagePicker;
+
+  /// Injected only by tests; the app reads documents with ML Kit.
+  final OcrService? documentOcr;
 
   /// Source of the current local time for the default date and time. Tests
   /// pass a fixed time; the app uses [DateTime.now].
@@ -117,6 +124,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
   bool _dateTimeEdited = false;
 
   bool _isSaving = false;
+
+  /// What was read from a scanned document, shown above the form. The numbers
+  /// after the first one identify the same purchase on its other screens.
+  ScannedDocument? _document;
 
   /// Additional is an ordinary purchase; Fixed is a commitment paid again and
   /// again. Only a new expense can choose; an existing record keeps its kind.
@@ -254,17 +265,81 @@ class _AddExpensePageState extends State<AddExpensePage> {
   }
 
   /// UCD007 entry point. The receipt screen saves its own reviewed expenses,
-  /// so this form only closes itself when something was saved.
+  /// so this form only closes itself when something was saved. A payment
+  /// screenshot, bill or instalment has no items to review: the screen hands
+  /// back what it read, and it fills this form or is offered to the Fixed one.
   Future<void> _openReceiptScan() async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (context) => ReceiptScanPage(studentId: widget.studentId),
+    final result = await Navigator.of(context).push<Object?>(
+      MaterialPageRoute<Object?>(
+        builder: (context) => ReceiptScanPage(
+          studentId: widget.studentId,
+          imagePicker: widget.imagePicker,
+          ocrService: widget.documentOcr,
+        ),
       ),
     );
+    if (!mounted) return;
 
-    if (!mounted || saved != true) return;
-
+    if (result is ScannedDocument) {
+      if (result.isFixed) {
+        setState(() => _document = result);
+      } else {
+        applyDocument(result);
+      }
+      return;
+    }
+    if (result != true) return;
     Navigator.pop(context, <String, dynamic>{'source': 'receipt'});
+  }
+
+  /// Fills the fields from a scanned one-off payment. Whatever was not found
+  /// stays as it was, and the card above the form says what to check.
+  void applyDocument(ScannedDocument document) {
+    // A transfer says who was paid, not what for: the item stays empty and the
+    // payee goes in the note.
+    final name = document.name;
+    if (name != null && !document.nameIsPayee) _itemNameController.text = name;
+    if (document.nameIsPayee && _noteController.text.trim().isEmpty) {
+      _noteController.text = 'Transfer to ${document.payee}';
+    }
+    final amount = document.amount;
+    if (amount != null) {
+      _priceController.text = amount.toStringAsFixed(2);
+      _quantityController.text = '1';
+    }
+    _keepScannedPhoto(document.imagePath);
+    _referenceController.text = document.reference ?? '';
+
+    setState(() {
+      _document = document;
+      final date = document.date;
+      if (date != null) {
+        _purchaseDate = DateTime(date.year, date.month, date.day);
+        _purchaseTime = document.hasTime
+            ? TimeOfDay(hour: date.hour, minute: date.minute)
+            : null;
+        _dateTimeEdited = true;
+      }
+    });
+  }
+
+  /// The picture the document was read from is kept with the expense, as if
+  /// the student had attached it.
+  Future<void> _keepScannedPhoto(String? path) async {
+    if (path == null || _newPhoto != null) return;
+    try {
+      setState(() => _preparingPhoto = true);
+      final original = await XFile(path).readAsBytes();
+      final jpeg = await compute(ReceiptImage.compress, original);
+      if (!mounted) return;
+      setState(() {
+        _newPhoto = jpeg;
+        _preparingPhoto = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _preparingPhoto = false);
+    }
   }
 
   Future<void> _attachPhoto() async {
@@ -359,13 +434,46 @@ class _AddExpensePageState extends State<AddExpensePage> {
     }
     if (!mounted) return false;
 
+    // A scanned document is one expense, so any of its numbers seen before
+    // means the same purchase, even when the earlier one came from another
+    // screen of it.
+    var askedAboutNumber = false;
+    final scanned = _document;
+    if (existing == null && scanned != null && !scanned.isFixed) {
+      final extra = reference == scanned.reference
+          ? scanned.references.skip(1)
+          : const <String>[];
+      final sameDocument = DuplicateGuard.sameScannedDocument(
+        references: [reference, ...extra],
+        expenses: expenses,
+      );
+      if (sameDocument.isNotEmpty) {
+        askedAboutNumber = true;
+        final sameTotal = (Expense.totalOf(sameDocument) - total).abs() < 0.005;
+        final skip = await showSameReceiptDialog(
+          context,
+          sameDocument,
+          reference: reference,
+          sameTotal: sameTotal,
+        );
+        if (!mounted || skip == null) return false;
+        if (skip) {
+          showAppMessage(context, 'Not added.');
+          Navigator.pop(context);
+          return false;
+        }
+      }
+    }
+
     // The number on the document comes first: it says more than a name does.
-    final sameNumber = DuplicateGuard.sameNumberByHand(
-      reference: reference,
-      name: name,
-      expenses: expenses,
-      ignoreId: existing?.id,
-    );
+    final sameNumber = askedAboutNumber
+        ? const <Expense>[]
+        : DuplicateGuard.sameNumberByHand(
+            reference: reference,
+            name: name,
+            expenses: expenses,
+            ignoreId: existing?.id,
+          );
     if (sameNumber.isNotEmpty) {
       final sameTotal = (Expense.totalOf(sameNumber) - total).abs() < 0.005;
       final skip = await showSameReceiptDialog(
@@ -427,6 +535,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
         match: fixedMatch,
         amount: total,
         expenseService: _expenseService,
+        day: day,
         referenceNumber: reference,
       );
       if (!mounted) return false;
@@ -434,7 +543,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
         case FixedMatchOutcome.back:
           return false;
         case FixedMatchOutcome.handled:
-          showAppMessage(context, 'Not added. It is already recorded.');
+          showAppMessage(
+            context,
+            'Not added again. It is recorded as a fixed payment.',
+          );
           Navigator.pop(context);
           return false;
         case FixedMatchOutcome.addAnyway:
@@ -636,7 +748,17 @@ class _AddExpensePageState extends State<AddExpensePage> {
         studentId: widget.studentId,
         clock: widget.clock,
         categoryLoader: widget.categoryLoader,
+        imagePicker: widget.imagePicker,
+        documentOcr: widget.documentOcr,
+        initialDocument: _document,
         onKindChanged: (kind) => setState(() => _kind = kind),
+        onDocumentSwitch: (document) {
+          // A one-off payment scanned on the Fixed form moves here.
+          setState(() => _kind = ExpenseKind.additional);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) applyDocument(document);
+          });
+        },
       );
     }
 
@@ -684,7 +806,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
             const SizedBox(height: 14),
             FadeSlideIn(
               delay: const Duration(milliseconds: 100),
-              child: _ScanReceiptCard(
+              child: ScanReceiptCard(
                 onTap: _isSaving ? null : _openReceiptScan,
               ),
             ),
@@ -710,6 +832,14 @@ class _AddExpensePageState extends State<AddExpensePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (isNew && _document != null) ...[
+                  DocumentResultCard(
+                    document: _document!,
+                    formIsFixed: false,
+                    onSwitch: () => setState(() => _kind = ExpenseKind.fixed),
+                  ),
+                  const SizedBox(height: 24),
+                ],
                 const GroupLabel('Item details'),
                 const SizedBox(height: 10),
                 SoftCard(
@@ -1277,118 +1407,6 @@ class _PulseDot extends StatelessWidget {
         color: AppColors.spark,
         shape: BoxShape.circle,
         boxShadow: AppShadows.glow(AppColors.spark, strength: 0.6),
-      ),
-    );
-  }
-}
-
-/// UCD007 entry point: a glass card on the aurora.
-class _ScanReceiptCard extends StatelessWidget {
-  const _ScanReceiptCard({required this.onTap});
-
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(AppRadii.xl);
-
-    return Semantics(
-      button: true,
-      label: 'Scan Receipt',
-      excludeSemantics: true,
-      child: Pressable(
-        scale: 0.98,
-        enabled: onTap != null,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: radius,
-            splashColor: Colors.white.withValues(alpha: 0.1),
-            child: GlassCard(
-              padding: const EdgeInsets.all(14),
-              opacity: 0.08,
-              child: Row(
-                children: [
-                  const GradientIconTile(
-                    icon: Icons.document_scanner_rounded,
-                    colors: [AppColors.spark, Color(0xFF6366F1)],
-                    size: 46,
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Flexible(
-                              child: Text(
-                                'Scan Receipt',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15.5,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.spark,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                'SMART',
-                                style: TextStyle(
-                                  color: AppColors.night,
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.8,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Read the items from a receipt photo instead of '
-                          'typing them.',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.7),
-                            fontSize: 12.5,
-                            height: 1.35,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white,
-                    ),
-                    child: const Icon(
-                      Icons.arrow_forward_rounded,
-                      color: AppColors.primaryDark,
-                      size: 19,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

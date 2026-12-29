@@ -112,6 +112,40 @@ class FixedExpense {
     return dates;
   }
 
+  /// The next [count] due dates that are neither recorded nor covered by a
+  /// payment made ahead, in order, never after [endDate]. Fewer come back when
+  /// the commitment ends first.
+  List<DateTime> openDues(int count) {
+    final recorded = recordedThrough;
+    final end = endDate == null ? null : _dateOnly(endDate!);
+    final dues = <DateTime>[];
+    for (var index = 0; index < _maxPayments && dues.length < count; index++) {
+      final due = dueDate(index);
+      if (end != null && due.isAfter(end)) break;
+      if (recorded != null && !due.isAfter(recorded)) continue;
+      dues.add(due);
+    }
+    return dues;
+  }
+
+  /// The due date before [due], or the day one period earlier when [due] is
+  /// the first. A payment made after this day and up to [due] is the payment
+  /// for [due].
+  DateTime dueBefore(DateTime due) {
+    final day = _dateOnly(due);
+    for (var index = 0; index < _maxPayments; index++) {
+      final candidate = dueDate(index);
+      if (candidate.isBefore(day)) continue;
+      if (index > 0) return dueDate(index - 1);
+      break;
+    }
+    if (frequency == FixedFrequency.weekly) {
+      return DateTime(day.year, day.month, day.day - 7);
+    }
+    final lastDay = DateTime(day.year, day.month, 0).day;
+    return DateTime(day.year, day.month - 1, math.min(day.day, lastDay));
+  }
+
   /// How many payments fall between [from] and [to], both included.
   int dueCountBetween(DateTime from, DateTime to) =>
       dueDatesBetween(from, to).length;
