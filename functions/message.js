@@ -12,6 +12,49 @@ const DEAD_TOKEN_CODES = new Set([
   'messaging/invalid-registration-token',
 ]);
 
+/** dd/mm/yyyy from a Firestore Timestamp, a Date or nothing. */
+function formatDate(value) {
+  const date = typeof value?.toDate === 'function' ? value.toDate() : value;
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
+/**
+ * The text shown on the phone. It reads like the on-device alert in the app:
+ *
+ *   Monthly budget, 01/12/2026 - 31/12/2026
+ *   You have used 98% of your monthly budget (RM1769.93 of RM1800.00).
+ *   After: AIK CHEONG (Groceries), 30/12/2026. Top: Groceries RM 780.40.
+ *
+ * Older alerts, stored before these fields existed, keep just the message.
+ */
+function buildBody(alert) {
+  const message = String(alert.message ?? '');
+  const period = String(alert.budgetPeriod ?? '');
+  const start = formatDate(alert.budgetPeriodStart);
+  const end = formatDate(alert.budgetPeriodEnd);
+  const head =
+    period && start && end
+      ? `${period.charAt(0).toUpperCase()}${period.slice(1)} budget, ${start} - ${end}\n`
+      : '';
+
+  let after = '';
+  const cause = String(alert.causeText ?? '');
+  if (cause) {
+    after = ` ${cause.replace(/^This alert came after /, 'After ')}`;
+  } else if (alert.itemName) {
+    const category = alert.categoryName ? ` (${alert.categoryName})` : '';
+    const date = formatDate(alert.expenseDate);
+    after = ` After: ${alert.itemName}${category}${date ? `, ${date}` : ''}.`;
+  }
+
+  const top = alert.topCategoryName
+    ? ` Top: ${alert.topCategoryName} RM ${Number(alert.topCategoryTotal ?? 0).toFixed(2)}.`
+    : '';
+  return `${head}${message}${after}${top}`;
+}
+
 /**
  * Builds the multicast message for one stored budget alert.
  *
@@ -24,7 +67,7 @@ function buildMessage({ notificationId, alert, tokens }) {
     tokens,
     notification: {
       title: String(alert.title ?? 'Budget alert'),
-      body: String(alert.message ?? ''),
+      body: buildBody(alert),
     },
     data: {
       notificationId,
@@ -52,4 +95,4 @@ function deadTokens(tokens, responses) {
   });
 }
 
-module.exports = { CHANNEL_ID, buildMessage, deadTokens };
+module.exports = { CHANNEL_ID, buildBody, buildMessage, deadTokens };

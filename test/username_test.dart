@@ -47,10 +47,10 @@ void main() {
 
   group('maskEmail', () {
     test('hides the middle of the address', () {
-      expect(maskEmail('nikainanashuha@gmail.com'), startsWith('ni'));
-      expect(maskEmail('nikainanashuha@gmail.com'), endsWith('@gmail.com'));
-      expect(maskEmail('nikainanashuha@gmail.com'), contains('*'));
-      expect(maskEmail('nikainanashuha@gmail.com'), isNot(contains('kai')));
+      expect(maskEmail('ahmadali@example.com'), startsWith('ah'));
+      expect(maskEmail('ahmadali@example.com'), endsWith('@example.com'));
+      expect(maskEmail('ahmadali@example.com'), contains('*'));
+      expect(maskEmail('ahmadali@example.com'), isNot(contains('mad')));
     });
 
     test('copes with very short names and non-emails', () {

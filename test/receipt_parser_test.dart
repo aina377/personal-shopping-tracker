@@ -69,7 +69,7 @@ void main() {
       'Scommerce',
       'SCOMMERCE TRADING MALAYSIA SDN. BHD. 201801022237 (1284256-H)',
       'ORDER RECEIPT',
-      'Customer Name: NIK AINA Receipt Number: SPWMS2026110437445',
+      'Customer Name: AHMAD ALI Receipt Number: SPWMS2026110437445',
       'Receipt Date: 13/11/2026',
       'Order Paid Date: 10/11/2026',
       'Payment Method: SPayLater',

@@ -6,10 +6,10 @@ import 'package:personal_shopping_tracker/ocr/receipt_parser.dart';
 const List<String> itemsScreenshot = <String>[
   '5:41 4G 31',
   'Checkout',
-  'NIK AINA NASHUHA BINTI... (+60) 11-6109 1238',
-  '4408, Jalan Merlimau Permai 14, Taman Merlimau',
-  'Permai',
-  'Jasin, Melaka, 77300',
+  'AHMAD BIN ALI... (+60) 12-345 6789',
+  '12, Jalan Contoh 3, Taman Contoh',
+  'Indah',
+  'Jasin, Melaka, 77000',
   'Mall Watsons Malaysia',
   "watsons OFFICIAL STORE L'Oreal Paris Elseve Hyaluron Night Cream 15...",
   'ELSEVE',
@@ -33,7 +33,7 @@ const List<String> itemsScreenshot = <String>[
 /// Rows of the same checkout scrolled to the payment details.
 const List<String> paymentScreenshot = <String>[
   'Checkout',
-  'NIK AINA NASHUHA BINTI... 4408, Jalan Merlimau Per...',
+  'AHMAD BIN ALI... 12, Jalan Contoh 3...',
   'Redeem 2 Shopee Coins',
   'Payment Methods View All',
   'ShopeePay',

@@ -6,8 +6,8 @@ import 'package:personal_shopping_tracker/ocr/receipt_parser.dart';
 const List<String> _tiktokOrderSummary = <String>[
   '9:47',
   'Order summary',
-  'NIK AINA NASHUHA · (+60)11******38 JC 4408 JALAN MERLIMAU',
-  'PERMAI 14, TAMAN MERLIMAU PERMAI 77300, Merlimau, Malacca, ...',
+  'AHMAD BIN ALI · (+60)12******89 JC 12 JALAN CONTOH',
+  '3, TAMAN CONTOH INDAH 77000, Jasin, Malacca, ...',
   'Select collection point',
   'TikTok Shop discount Free shipping',
   '- RM26.06',
